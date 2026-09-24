@@ -1,31 +1,49 @@
 version: '3.8'
 
 # ============================================================
-# DES-MANCHAR v3.0 — Docker Compose para Servidor Linux
-# App containerizado + PostgreSQL EXTERNO (já existente no host)
+# EpidemioSaaS - Docker Compose (App + PostgreSQL no mesmo stack)
 # ============================================================
 
 services:
+  epidemiosaas-db:
+    image: postgres:16-alpine
+    container_name: epidemiosaas-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_DB: epidemiosaas
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - epidemio_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d epidemiosaas"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   app:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: desmanchar_app
-    image: desmanchar:latest
+    container_name: epidemiosaas-app
     restart: unless-stopped
+    depends_on:
+      epidemiosaas-db:
+        condition: service_healthy
     ports:
-      - "3050:3000"   # Formulário público + Painel Municipal
-      - "3051:3000"   # Painel Super Admin
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    env_file:
-      - .env.production
+      - "3000:3000"
     environment:
+      - DATABASE_URL=postgresql://postgres:postgrespassword@epidemiosaas-db:5432/epidemiosaas?schema=public
       - NODE_ENV=production
       - PORT=3000
-      - ADMIN_PORT=3051
+      - COOLIFY=true
+      - DISABLE_PORT_ROUTING=true
+      - JWT_SECRET=epidemiosaas-super-secret-jwt-producao-2026
+      - NEXT_PUBLIC_API_URL=https://epidemiosaas.clickupbot.com
     networks:
-      - desmanchar_net
+      - epidemio_net
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/health"]
       interval: 30s
@@ -38,6 +56,10 @@ services:
         max-size: "10m"
         max-file: "3"
 
+volumes:
+  postgres_data:
+    name: epidemiosaas_postgres_data
+
 networks:
-  desmanchar_net:
+  epidemio_net:
     driver: bridge
