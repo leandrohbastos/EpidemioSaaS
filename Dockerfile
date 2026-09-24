@@ -62,5 +62,5 @@ USER nextjs
 
 EXPOSE 3000
 
-# Executa db push para sincronizar schema e então inicia o servidor
-CMD ["sh", "-c", "npx prisma db push --accept-data-loss && node server.js"]
+# Sincroniza schema do Prisma caso DATABASE_URL esteja configurada, e inicia o Next.js
+CMD ["sh", "-c", "if [ -n \"$DATABASE_URL\" ]; then echo '🔄 Aplicando migrações do banco com Prisma...' && npx prisma db push --accept-data-loss || echo '⚠️ Falha ao sincronizar com o banco. Verifique a DATABASE_URL.'; else echo '⚠️ AVISO CRÍTICO: DATABASE_URL não configurada nas variáveis de ambiente do Coolify!'; fi && echo '🚀 Iniciando servidor Next.js...' && node server.js"]
