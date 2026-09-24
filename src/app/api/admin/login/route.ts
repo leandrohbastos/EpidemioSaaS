@@ -14,8 +14,53 @@ export async function POST(request: Request) {
       );
     }
 
+    // Auto-recuperação: Se a tabela de administradores estiver vazia, cria os usuários padrão
+    const totalAdmins = await prisma.adminUser.count().catch(() => 0);
+    if (totalAdmins === 0) {
+      let arari = await prisma.municipality.findUnique({ where: { slug: 'arari' } }).catch(() => null);
+      if (!arari) {
+        const { defaultFormConfig } = await import('@/lib/defaultFormConfig');
+        arari = await prisma.municipality.create({
+          data: {
+            nome: 'Arari',
+            uf: 'MA',
+            slug: 'arari',
+            corPrincipal: '#2E7D5B',
+            corSecundaria: '#D98E6A',
+            ativo: true,
+            configFormulario: defaultFormConfig,
+          },
+        }).catch(() => null);
+      }
+
+      const salt = await bcrypt.genSalt(10);
+      const superAdminPasswordHash = await bcrypt.hash('Admin@123', salt);
+      const gestorPasswordHash = await bcrypt.hash('Gestor@123', salt);
+
+      await prisma.adminUser.createMany({
+        data: [
+          {
+            nome: 'Super Administrador',
+            email: 'superadmin@epidemiosaas.com.br',
+            passwordHash: superAdminPasswordHash,
+            papel: 'superadmin',
+            nivelAcesso: 3,
+            municipalityId: null,
+          },
+          {
+            nome: 'Gestor Municipal Arari',
+            email: 'gestor@arari.ma.gov.br',
+            passwordHash: gestorPasswordHash,
+            papel: 'gestor',
+            nivelAcesso: 3,
+            municipalityId: arari ? arari.id : null,
+          },
+        ],
+      }).catch(() => null);
+    }
+
     const user = await prisma.adminUser.findUnique({
-      where: { email },
+      where: { email: email.trim().toLowerCase() },
       include: { municipality: true },
     });
 

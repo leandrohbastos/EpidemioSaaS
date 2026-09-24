@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Send } from 'lucide-react';
+import { defaultFormConfig } from '@/lib/defaultFormConfig';
 
 // ============================================================
 // Tipos
@@ -151,7 +152,7 @@ export default function Home() {
   const [hubPage, setHubPage] = useState(0);
 
   // Form Config Dynamic State
-  const [formConfig, setFormConfig] = useState<any>(null);
+  const [formConfig, setFormConfig] = useState<any>(defaultFormConfig);
 
   // Carrega configuração do município
   useEffect(() => {
@@ -167,33 +168,43 @@ export default function Home() {
           const res = await fetch(`/api/form?slug=${pathParts[0] || 'arari'}${wsSlug ? '&workspace=' + wsSlug : ''}&t=${Date.now()}`, { cache: 'no-store' });
           if (res.ok) {
             const data = await res.json();
-          setMunicipalityName(data.municipality.nome);
-          setThemeColors({
-            primary: data.municipality.theme.primaryColor || '#2A6E4B',
-            secondary: data.municipality.theme.secondaryColor || '#C97B4B',
-          });
-          setFormConfig(data);
+            if (data.municipality?.nome) {
+              setMunicipalityName(data.municipality.nome);
+            }
+            if (data.municipality?.theme) {
+              setThemeColors({
+                primary: data.municipality.theme.primaryColor || '#2A6E4B',
+                secondary: data.municipality.theme.secondaryColor || '#C97B4B',
+              });
+            }
+            setFormConfig({
+              ...defaultFormConfig,
+              ...data,
+              fields: (data.fields && data.fields.length > 0) ? data.fields : defaultFormConfig.fields,
+              screens: (data.screens && data.screens.length > 0) ? data.screens : defaultFormConfig.screens,
+            });
 
-          // Update Document Title and Favicon dynamically based on Municipality
-          document.title = `DES-MANCHAR - ${data.municipality.nome}`;
-          const faviconUrl = data.municipality.logoUrl || '/favicon.ico';
-          let link: HTMLLinkElement | null = document.querySelector("link[rel~='icon']");
-          if (!link) {
-            link = document.createElement('link');
-            link.rel = 'icon';
-            document.getElementsByTagName('head')[0].appendChild(link);
+            // Update Document Title and Favicon dynamically based on Municipality
+            if (data.municipality?.nome) {
+              document.title = `DES-MANCHAR - ${data.municipality.nome}`;
+            }
+            const faviconUrl = data.municipality?.logoUrl || '/favicon.ico';
+            let link: HTMLLinkElement | null = document.querySelector("link[rel~='icon']");
+            if (!link) {
+              link = document.createElement('link');
+              link.rel = 'icon';
+              document.getElementsByTagName('head')[0].appendChild(link);
+            }
+            link.href = faviconUrl;
           }
-          link.href = faviconUrl;
-
+        } catch (err) {
+          console.error('Erro ao buscar município:', err);
+        } finally {
+          setLoading(false);
         }
-      } catch (err) {
-        console.error('Erro ao buscar município:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    
-    fetchForm();
+      };
+      
+      fetchForm();
     }
   }, []);
 
