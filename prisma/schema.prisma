@@ -1,0 +1,172 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Municipality {
+  id             String            @id @default(uuid())
+  nome           String
+  uf             String
+  slug           String            @unique
+  logo           String?
+  logoUrl        String?           @map("logo_url")
+  corPrincipal   String            @default("#2E7D5B") @map("cor_principal")
+  corSecundaria  String            @default("#D98E6A") @map("cor_secundaria")
+  contatoEmail   String?           @map("contato_email")
+  contatoTelefone String?          @map("contato_telefone")
+  ativo          Boolean           @default(true)
+  configFormulario Json?           @map("config_formulario") // Estrutura visual e perguntas do form
+  configRegras     Json?           @map("config_regras")     // Regras lógicas de triagem e pontuação
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+  healthUnits    HealthUnit[]
+  qrSources      QrSource[]
+  sessions       ResponseSession[]
+  adminUsers     AdminUser[]
+  workspaces     FormWorkspace[]
+
+  @@map("municipalities")
+}
+
+model FormWorkspace {
+  id              String           @id @default(uuid())
+  municipalityId  String           @map("municipality_id")
+  municipality    Municipality     @relation(fields: [municipalityId], references: [id])
+  nome            String
+  slug            String
+  tipo            String           @default("formulario") // formulario | quiz
+  configFormulario Json?           @map("config_formulario")
+  configRegras    Json?            @map("config_regras")
+  ativo           Boolean          @default(true)
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  sessions        ResponseSession[]
+
+  @@unique([municipalityId, slug])
+  @@map("form_workspaces")
+}
+
+model HealthUnit {
+  id             String       @id @default(uuid())
+  municipalityId String       @map("municipality_id")
+  municipality   Municipality @relation(fields: [municipalityId], references: [id])
+  nome           String
+  tipo           String
+  endereco       String
+  bairro         String
+  lat            Float?
+  lng            Float?
+  horario        String
+  telefone       String?
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  @@map("health_units")
+}
+
+model QrSource {
+  id             String       @id @default(uuid())
+  municipalityId String       @map("municipality_id")
+  municipality   Municipality @relation(fields: [municipalityId], references: [id])
+  codigo         String       @unique
+  descricao      String
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  @@map("qr_sources")
+}
+
+model ResponseSession {
+  id              String         @id @default(uuid())
+  municipalityId  String         @map("municipality_id")
+  municipality    Municipality   @relation(fields: [municipalityId], references: [id])
+  workspaceId     String?        @map("workspace_id")
+  workspace       FormWorkspace? @relation(fields: [workspaceId], references: [id])
+  qrSourceId      String?        @map("qr_source_id")
+  status          String         @default("iniciado") // iniciado, preenchendo, consentido, finalizado
+  ultimaTela      String         @default("T001") @map("ultima_tela")
+  nome            String?
+  whatsapp        String?
+  aceitouLGPD     Boolean        @default(false) @map("aceitou_lgpd")
+  lgpdAceitoEm    DateTime?      @map("lgpd_aceito_em")
+  bairro          String?
+  pontoReferencia String?        @map("ponto_referencia")
+  latitude        Float?
+  longitude       Float?
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+  responses       UserResponse[]
+  result          TriageResult?
+  funnelEvents    FunnelEvent[]
+
+  @@map("response_sessions")
+}
+
+model UserResponse {
+  id        String          @id @default(uuid())
+  sessionId String          @map("session_id")
+  session   ResponseSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  fieldId   String          @map("field_id")
+  valor     String          // JSON string for selected option(s)
+  createdAt DateTime        @default(now()) @map("created_at")
+
+  @@map("user_responses")
+}
+
+model TriageResult {
+  id              String          @id @default(uuid())
+  sessionId       String          @unique @map("session_id")
+  session         ResponseSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  score           Int
+  classificacao   String          // INFORMATIVO, ATENCAO, PROCURAR_UBS, PRIORIDADE_AVALIACAO
+  alertas         String          // JSON array of complementary alerts
+  unidadeIndicada String?         @map("unidade_indicada")
+  regrasAplicadas String          @map("regras_aplicadas") // JSON array of rules applied
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  @@map("triage_results")
+}
+
+model FunnelEvent {
+  id        String          @id @default(uuid())
+  sessionId String          @map("session_id")
+  session   ResponseSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  evento    String
+  tela      String
+  createdAt DateTime        @default(now()) @map("created_at")
+
+  @@map("funnel_events")
+}
+
+model AdminUser {
+  id             String        @id @default(uuid())
+  nome           String
+  email          String        @unique
+  passwordHash   String        @map("password_hash")
+  papel          String        // superadmin, gestor, saude, ti
+  nivelAcesso    Int           @default(1) @map("nivel_acesso") // 1: visualizador, 2: editor, 3: total
+  municipalityId String?       @map("municipality_id")
+  municipality   Municipality? @relation(fields: [municipalityId], references: [id])
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  resetToken     String?       @map("reset_token")
+  resetTokenExpires DateTime?  @map("reset_token_expires")
+  auditLogs      AuditLog[]
+
+  @@map("admin_users")
+}
+
+model AuditLog {
+  id          String    @id @default(uuid())
+  adminUserId String    @map("admin_user_id")
+  adminUser   AdminUser @relation(fields: [adminUserId], references: [id])
+  acao        String
+  tabela      String
+  registroId  String    @map("registro_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@map("audit_logs")
+}

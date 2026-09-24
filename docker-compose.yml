@@ -1,0 +1,43 @@
+version: '3.8'
+
+# ============================================================
+# DES-MANCHAR v3.0 — Docker Compose para Servidor Linux
+# App containerizado + PostgreSQL EXTERNO (já existente no host)
+# ============================================================
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: desmanchar_app
+    image: desmanchar:latest
+    restart: unless-stopped
+    ports:
+      - "3050:3000"   # Formulário público + Painel Municipal
+      - "3051:3000"   # Painel Super Admin
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - .env.production
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - ADMIN_PORT=3051
+    networks:
+      - desmanchar_net
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  desmanchar_net:
+    driver: bridge

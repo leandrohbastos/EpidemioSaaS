@@ -1,0 +1,116 @@
+import { NextResponse } from 'next/server';
+import prisma from '@/lib/db';
+import { getAuthToken, verifyToken } from '@/lib/auth';
+
+export const dynamic = 'force-dynamic';
+
+// GET — Exportar dados para PDF/CSV/Excel
+export async function GET(request: Request) {
+  try {
+    const token = getAuthToken(request);
+    if (!token) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
+
+    const payload = verifyToken(token);
+    if (!payload) return NextResponse.json({ error: 'Sessão inválida.' }, { status: 401 });
+
+    const municipalityId = payload.municipalityId;
+    if (!municipalityId && payload.papel !== 'superadmin') {
+      return NextResponse.json({ error: 'Usuário sem município vinculado.' }, { status: 403 });
+    }
+
+    const { searchParams } = new URL(request.url);
+    const from = searchParams.get('from');
+    const to = searchParams.get('to');
+    const classificacao = searchParams.get('classificacao');
+    const formato = searchParams.get('formato') || 'json'; // json, csv
+    const queryMunicipalityId = searchParams.get('municipalityId');
+
+    // Build where clause
+    const where: any = {
+      status: { notIn: ['iniciado', 'preenchendo'] },
+    };
+
+    let targetMunicipalityId = municipalityId;
+    
+    // Superadmin bypass
+    if (!targetMunicipalityId && payload.papel === 'superadmin') {
+      if (queryMunicipalityId && queryMunicipalityId !== 'all') {
+        targetMunicipalityId = queryMunicipalityId;
+      }
+    }
+
+    if (targetMunicipalityId) {
+      where.municipalityId = targetMunicipalityId;
+    }
+
+    if (from) where.createdAt = { ...where.createdAt, gte: new Date(from) };
+    if (to) where.createdAt = { ...where.createdAt, lte: new Date(to) };
+
+    const sessions = await prisma.responseSession.findMany({
+      where,
+      include: {
+        result: true,
+        municipality: { select: { nome: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    // Apply classification filter
+    let filtered = sessions;
+    if (classificacao && classificacao !== 'todos') {
+      filtered = sessions.filter(s => s.result?.classificacao === classificacao);
+    }
+
+    // LGPD: mask personal data for aggregate exports
+    const isNominalAllowed = payload.papel === 'saude' || payload.papel === 'gestor' || payload.papel === 'superadmin';
+
+    const exportData = filtered.map(s => {
+      let alertas: string[] = [];
+      try {
+        if (s.result?.alertas) alertas = JSON.parse(s.result.alertas);
+      } catch {}
+
+      return {
+        data: s.createdAt.toISOString().split('T')[0],
+        hora: s.createdAt.toISOString().split('T')[1]?.substring(0, 5),
+        municipio: s.municipality?.nome || 'N/A',
+        nome: isNominalAllowed ? (s.nome || 'Anônimo') : 'Oculto (LGPD)',
+        bairro: s.bairro || 'Não informado',
+        classificacao: s.result?.classificacao || 'N/A',
+        score: s.result?.score || 0,
+        unidadeIndicada: s.result?.unidadeIndicada || 'N/A',
+        alertas: alertas.join('; '),
+        status: s.status,
+      };
+    });
+
+    // Se formato é CSV, retornar como text/csv
+    if (formato === 'csv') {
+      const headers = ['Data', 'Hora', 'Município', 'Nome', 'Bairro', 'Classificação', 'Score', 'Unidade Indicada', 'Alertas', 'Status'];
+      const csvLines = [headers.join(';')];
+
+      exportData.forEach(row => {
+        csvLines.push([
+          row.data, row.hora, row.municipio, row.nome, row.bairro,
+          row.classificacao, row.score, row.unidadeIndicada, row.alertas, row.status
+        ].join(';'));
+      });
+
+      return new NextResponse(csvLines.join('\n'), {
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename=relatorio-desmanchar.csv',
+        },
+      });
+    }
+
+    return NextResponse.json({
+      total: exportData.length,
+      geradoEm: new Date().toISOString(),
+      dados: exportData,
+    });
+  } catch (error: any) {
+    console.error('Erro ao exportar dados:', error);
+    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+  }
+}
