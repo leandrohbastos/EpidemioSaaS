@@ -91,8 +91,8 @@ export async function GET(request: Request) {
         PRIORIDADE_AVALIACAO: classifMap['PRIORIDADE_AVALIACAO'] || 0,
       },
     });
-  } catch (error: any) {
-    console.error('Erro ao buscar estatísticas:', error);
-    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+  } catch (error) {
+    console.error('[Security Stats Error]:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: 'Erro interno ao consultar estatísticas.' }, { status: 500 });
   }
 }

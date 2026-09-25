@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import { sendPriorityTriageAlert } from '@/lib/whatsapp';
+import { evaluateSafeCondition } from '@/lib/ruleEngine';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 // Helper to calculate distance between two coordinates in km (Haversine Formula)
 function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number) {
@@ -19,7 +21,25 @@ function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: numbe
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    // 1. Rate Limiting por IP contra DoS e inserções massivas
+    const clientIp = getClientIp(request);
+    const rateLimit = checkRateLimit(`submit:${clientIp}`, {
+      limit: 30,           // Máximo 30 submissões por minuto por IP
+      windowMs: 60 * 1000,
+    });
+
+    if (!rateLimit.success) {
+      return NextResponse.json(
+        { error: 'Muitas requisições enviadas. Aguarde um instante.' },
+        { status: 429 }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Payload inválido.' }, { status: 400 });
+    }
+
     const {
       municipalityId,
       workspaceId,
@@ -34,7 +54,7 @@ export async function POST(request: Request) {
       responses, // Record<fieldId, string | string[]>
     } = body;
 
-    if (!municipalityId) {
+    if (!municipalityId || typeof municipalityId !== 'string') {
       return NextResponse.json({ error: 'ID do município é obrigatório.' }, { status: 400 });
     }
 
@@ -42,7 +62,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Consentimento LGPD é obrigatório para processamento.' }, { status: 400 });
     }
 
-    // 1. Fetch form config and health units (busca por ID ou slug como fallback)
+    if (!responses || typeof responses !== 'object') {
+      return NextResponse.json({ error: 'Respostas são obrigatórias.' }, { status: 400 });
+    }
+
+    // 2. Fetch form config and health units (busca por ID ou slug como fallback)
     const municipality = await prisma.municipality.findFirst({
       where: {
         OR: [
@@ -78,7 +102,7 @@ export async function POST(request: Request) {
       });
     }
 
-    // 2. Calculate clinical score from weights
+    // 3. Calculate clinical score from weights
     let score = 0;
     const answeredFields = Object.keys(responses);
 
@@ -97,31 +121,17 @@ export async function POST(request: Request) {
       }
     });
 
-    // 3. Evaluate Automatic Rules
+    // 4. Evaluate Automatic Rules via Safe AST Evaluator (Zero RCE Risk)
     const alerts: string[] = [];
     const rulesApplied: string[] = [];
     let classificationOverride: string | null = null;
 
-    // Helper to check response conditions
-    const getVal = (fid: string): string | string[] | undefined => responses[fid];
-    const hasVal = (fid: string, checkVal: string): boolean => {
-      const v = responses[fid];
-      if (Array.isArray(v)) return v.includes(checkVal);
-      return v === checkVal;
-    };
-    const hasAnyVal = (fid: string, checkVals: string[]): boolean => {
-      const v = responses[fid];
-      if (Array.isArray(v)) return v.some(x => checkVals.includes(x));
-      return checkVals.includes(v || '');
-    };
-
-    // Evaluate dynamic rules from configFormulario
-    const rules = configFormulario.rules || [];
-    rules.sort((a: any, b: any) => b.priority - a.priority); // Highest first
+    const rules = Array.isArray(configFormulario.rules) ? [...configFormulario.rules] : [];
+    rules.sort((a: any, b: any) => (b.priority || 0) - (a.priority || 0)); // Highest first
     
     rules.forEach((rule: any) => {
       try {
-        const isMatch = new Function('hasVal', 'hasAnyVal', 'getVal', `return ${rule.condition}`)(hasVal, hasAnyVal, getVal);
+        const isMatch = evaluateSafeCondition(rule.condition, responses);
         if (isMatch) {
           if (rule.classification && !classificationOverride) {
             classificationOverride = rule.classification;
@@ -134,11 +144,11 @@ export async function POST(request: Request) {
           }
         }
       } catch (err) {
-        console.error('Erro ao avaliar regra', rule.id, err);
+        console.error('[Security Triage Engine] Falha ao processar regra de forma segura:', rule.id);
       }
     });
 
-    // 4. Score-based Classification
+    // 5. Score-based Classification
     let classification = 'INFORMATIVO';
     if (score >= 9) {
       classification = 'PRIORIDADE_AVALIACAO';
@@ -150,7 +160,6 @@ export async function POST(request: Request) {
 
     // Override classification if forced by rules
     if (classificationOverride) {
-      // Keep highest priority if score is already higher
       const levels = ['INFORMATIVO', 'ATENCAO', 'PROCURAR_UBS', 'PRIORIDADE_AVALIACAO'];
       const currentIdx = levels.indexOf(classification);
       const overrideIdx = levels.indexOf(classificationOverride);
@@ -159,22 +168,24 @@ export async function POST(request: Request) {
       }
     }
 
-    // R_FALHA_SEGURA: Safe fallback rule if invalid classification
+    // Safe fallback rule if invalid classification
     if (!classification) {
       classification = 'ATENCAO';
       alerts.push('ERRO_REGRA');
       rulesApplied.push('R_FALHA_SEGURA');
     }
 
-    // 5. Closest Health Unit Selector
+    // 6. Closest Health Unit Selector
     let closestUnit: typeof healthUnits[0] | null = null;
 
-    if (latitude && longitude && healthUnits.length > 0) {
-      // Find unit by minimum physical distance
+    const numLat = typeof latitude === 'number' ? latitude : parseFloat(latitude);
+    const numLng = typeof longitude === 'number' ? longitude : parseFloat(longitude);
+
+    if (!isNaN(numLat) && !isNaN(numLng) && healthUnits.length > 0) {
       let minDistance = Infinity;
       healthUnits.forEach(unit => {
         if (unit.lat !== null && unit.lng !== null) {
-          const dist = calculateDistance(latitude, longitude, unit.lat, unit.lng);
+          const dist = calculateDistance(numLat, numLng, unit.lat, unit.lng);
           if (dist < minDistance) {
             minDistance = dist;
             closestUnit = unit;
@@ -184,13 +195,11 @@ export async function POST(request: Request) {
     }
 
     // Bairro/Neighborhood fallback
-    if (!closestUnit && bairro && healthUnits.length > 0) {
-      // Find unit with exact neighborhood match or similar substring
+    if (!closestUnit && bairro && typeof bairro === 'string' && healthUnits.length > 0) {
       const normBairro = bairro.toLowerCase().trim();
       closestUnit = healthUnits.find(u => u.bairro.toLowerCase().trim() === normBairro) || null;
 
       if (!closestUnit) {
-        // Find unit with partial neighborhood match
         closestUnit = healthUnits.find(u => u.bairro.toLowerCase().includes(normBairro) || normBairro.includes(u.bairro.toLowerCase())) || null;
       }
     }
@@ -200,25 +209,31 @@ export async function POST(request: Request) {
       closestUnit = healthUnits.find(u => u.tipo.toLowerCase() === 'referência') || healthUnits[0];
     }
 
-    // 6. Database Transaction to Save Data (LGPD secure)
+    // Sanitiza strings de contato
+    const sanitizedNome = typeof nome === 'string' ? nome.trim().substring(0, 150) : null;
+    const sanitizedWhatsapp = typeof whatsapp === 'string' ? whatsapp.trim().substring(0, 30) : null;
+    const sanitizedBairro = typeof bairro === 'string' ? bairro.trim().substring(0, 100) : null;
+    const sanitizedPontoRef = typeof pontoReferencia === 'string' ? pontoReferencia.trim().substring(0, 150) : null;
+
+    // 7. Database Transaction to Save Data
     const session = await prisma.responseSession.create({
       data: {
         municipalityId: realMunicipalityId,
-        workspaceId: workspaceId || null,
-        qrSourceId: qrSourceId || null,
+        workspaceId: typeof workspaceId === 'string' ? workspaceId : null,
+        qrSourceId: typeof qrSourceId === 'string' ? qrSourceId : null,
         status: 'finalizado',
         ultimaTela: 'T039',
-        nome,
-        whatsapp: whatsapp || null,
+        nome: sanitizedNome,
+        whatsapp: sanitizedWhatsapp,
         aceitouLGPD: true,
         lgpdAceitoEm: new Date(),
-        bairro: bairro || null,
-        pontoReferencia: pontoReferencia || null,
-        latitude: latitude || null,
-        longitude: longitude || null,
+        bairro: sanitizedBairro,
+        pontoReferencia: sanitizedPontoRef,
+        latitude: !isNaN(numLat) ? numLat : null,
+        longitude: !isNaN(numLng) ? numLng : null,
         responses: {
           create: answeredFields.map(fid => ({
-            fieldId: fid,
+            fieldId: fid.substring(0, 50),
             valor: JSON.stringify(responses[fid]),
           })),
         },
@@ -244,19 +259,19 @@ export async function POST(request: Request) {
       },
     });
 
-    // 6.1 Disparo do WhatsApp se paciente informou telefone
-    if (whatsapp) {
+    // 8. Disparo seguro do WhatsApp se paciente informou telefone
+    if (sanitizedWhatsapp) {
       sendPriorityTriageAlert({
-        destinatario: whatsapp,
-        nomePaciente: nome || 'Cidadão',
+        destinatario: sanitizedWhatsapp,
+        nomePaciente: sanitizedNome || 'Cidadão',
         classificacao: classification,
         score,
         unidadeIndicada: closestUnit ? closestUnit.nome : undefined,
         municipioNome: municipality.nome,
-      }).catch(err => console.error('[WhatsApp Service]:', err));
+      }).catch(err => console.error('[WhatsApp Service Error]:', err instanceof Error ? err.message : 'Unknown'));
     }
 
-    // 7. Return classification result and indicated unit
+    // 9. Retorno seguro de resultados ao paciente
     return NextResponse.json({
       sessionId: session.id,
       score: session.result?.score,
@@ -271,10 +286,10 @@ export async function POST(request: Request) {
         telefone: closestUnit.telefone,
       } : null,
     });
-  } catch (error: any) {
-    console.error('Erro ao processar triagem:', error);
+  } catch (error) {
+    console.error('[Security Submit Error]:', error instanceof Error ? error.message : 'Unknown error');
     return NextResponse.json(
-      { error: 'Erro interno do servidor', details: error.message },
+      { error: 'Erro interno ao processar avaliação.' },
       { status: 500 }
     );
   }

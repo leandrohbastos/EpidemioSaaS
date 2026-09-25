@@ -1,7 +1,9 @@
 version: '3.8'
 
 # ============================================================
-# EpidemioSaaS - Docker Compose (App + PostgreSQL no mesmo stack)
+# EpidemioSaaS - Docker Compose Seguro para Produção
+# NUNCA insira senhas ou chaves em texto claro neste arquivo.
+# Use um arquivo .env ou configure as variáveis no seu orquestrador (Coolify/Portainer).
 # ============================================================
 
 services:
@@ -10,15 +12,15 @@ services:
     container_name: epidemiosaas-db
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgrespassword
-      POSTGRES_DB: epidemiosaas
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Variavel POSTGRES_PASSWORD obrigatoria}
+      POSTGRES_DB: ${POSTGRES_DB:-epidemiosaas}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
       - epidemio_net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d epidemiosaas"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-epidemiosaas}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -33,15 +35,23 @@ services:
       epidemiosaas-db:
         condition: service_healthy
     ports:
-      - "3000:3000"
+      - "${PORT:-3000}:3000"
     environment:
-      - DATABASE_URL=postgresql://postgres:postgrespassword@epidemiosaas-db:5432/epidemiosaas?schema=public
+      - DATABASE_URL=${DATABASE_URL:?Variavel DATABASE_URL obrigatoria}
       - NODE_ENV=production
       - PORT=3000
-      - COOLIFY=true
-      - DISABLE_PORT_ROUTING=true
-      - JWT_SECRET=epidemiosaas-super-secret-jwt-producao-2026
-      - NEXT_PUBLIC_API_URL=https://epidemiosaas.clickupbot.com
+      - COOLIFY=${COOLIFY:-true}
+      - DISABLE_PORT_ROUTING=${DISABLE_PORT_ROUTING:-true}
+      - JWT_SECRET=${JWT_SECRET:?Variavel JWT_SECRET obrigatoria}
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:?Variavel NEXT_PUBLIC_API_URL obrigatoria}
+      - WHATSAPP_ENABLED=${WHATSAPP_ENABLED:-false}
+      - EVOLUTION_API_URL=${EVOLUTION_API_URL:-}
+      - EVOLUTION_API_KEY=${EVOLUTION_API_KEY:-}
+      - EVOLUTION_INSTANCE=${EVOLUTION_INSTANCE:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
     networks:
       - epidemio_net
     healthcheck:

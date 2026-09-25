@@ -2,75 +2,62 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import prisma from '@/lib/db';
 import { signToken } from '@/lib/auth';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 export async function POST(request: Request) {
   try {
-    const { email, password } = await request.json();
+    // 1. Rate Limiting por IP para impedir Brute Force / Credential Stuffing
+    const clientIp = getClientIp(request);
+    const rateLimit = checkRateLimit(`login:${clientIp}`, {
+      limit: 5,            // Máximo 5 tentativas de login por minuto
+      windowMs: 60 * 1000, // Janela de 1 minuto
+    });
 
-    if (!email || !password) {
+    if (!rateLimit.success) {
+      const waitSeconds = Math.ceil(rateLimit.resetMs / 1000);
+      return NextResponse.json(
+        { error: `Muitas tentativas de login. Aguarde ${waitSeconds} segundos antes de tentar novamente.` },
+        { 
+          status: 429,
+          headers: {
+            'Retry-After': String(waitSeconds),
+          }
+        }
+      );
+    }
+
+    // 2. Validação estrita do payload recebido
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Payload inválido.' }, { status: 400 });
+    }
+
+    const { email, password } = body;
+
+    if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
       return NextResponse.json(
         { error: 'E-mail e senha são obrigatórios.' },
         { status: 400 }
       );
     }
 
-    // Auto-recuperação: Se a tabela de administradores estiver vazia, cria os usuários padrão
-    const totalAdmins = await prisma.adminUser.count().catch(() => 0);
-    if (totalAdmins === 0) {
-      let arari = await prisma.municipality.findUnique({ where: { slug: 'arari' } }).catch(() => null);
-      if (!arari) {
-        const { defaultFormConfig } = await import('@/lib/defaultFormConfig');
-        arari = await prisma.municipality.create({
-          data: {
-            nome: 'Arari',
-            uf: 'MA',
-            slug: 'arari',
-            corPrincipal: '#2E7D5B',
-            corSecundaria: '#D98E6A',
-            ativo: true,
-            configFormulario: defaultFormConfig,
-          },
-        }).catch(() => null);
-      }
+    const sanitizedEmail = email.trim().toLowerCase();
 
-      const salt = await bcrypt.genSalt(10);
-      const superAdminPasswordHash = await bcrypt.hash('Admin@123', salt);
-      const gestorPasswordHash = await bcrypt.hash('Gestor@123', salt);
-
-      await prisma.adminUser.createMany({
-        data: [
-          {
-            nome: 'Super Administrador',
-            email: 'superadmin@epidemiosaas.com.br',
-            passwordHash: superAdminPasswordHash,
-            papel: 'superadmin',
-            nivelAcesso: 3,
-            municipalityId: null,
-          },
-          {
-            nome: 'Gestor Municipal Arari',
-            email: 'gestor@arari.ma.gov.br',
-            passwordHash: gestorPasswordHash,
-            papel: 'gestor',
-            nivelAcesso: 3,
-            municipalityId: arari ? arari.id : null,
-          },
-        ],
-      }).catch(() => null);
-    }
-
+    // 3. Busca do usuário administrador
     const user = await prisma.adminUser.findUnique({
-      where: { email: email.trim().toLowerCase() },
+      where: { email: sanitizedEmail },
       include: { municipality: true },
     });
 
     if (!user) {
+      // Mensagem genérica para não permitir enumeração de usuários
       return NextResponse.json(
         { error: 'Credenciais inválidas.' },
         { status: 401 }
       );
     }
 
+    // 4. Verificação de senha com bcrypt
     const passwordMatch = await bcrypt.compare(password, user.passwordHash);
 
     if (!passwordMatch) {
@@ -80,6 +67,7 @@ export async function POST(request: Request) {
       );
     }
 
+    // 5. Geração de token JWT seguro
     const token = signToken({
       userId: user.id,
       email: user.email,
@@ -88,7 +76,9 @@ export async function POST(request: Request) {
       municipalityId: user.municipalityId,
     });
 
-    return NextResponse.json({
+    // 6. Resposta com cookie seguro HttpOnly + JSON para retrocompatibilidade
+    const isProduction = process.env.NODE_ENV === 'production';
+    const response = NextResponse.json({
       token,
       user: {
         id: user.id,
@@ -105,10 +95,22 @@ export async function POST(request: Request) {
         } : null,
       },
     });
-  } catch (error: any) {
-    console.error('Erro no login admin:', error);
+
+    // Injeta Cookie HttpOnly seguro
+    response.cookies.set('auth_token', token, {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: 'strict',
+      maxAge: 8 * 60 * 60, // 8 horas
+      path: '/',
+    });
+
+    return response;
+  } catch (error) {
+    // Log seguro sem vazar detalhes ou credenciais para o cliente
+    console.error('[Security Admin Login Error]:', error instanceof Error ? error.message : 'Unknown error');
     return NextResponse.json(
-      { error: 'Erro interno do servidor', details: error.message },
+      { error: 'Erro interno ao processar autenticação.' },
       { status: 500 }
     );
   }

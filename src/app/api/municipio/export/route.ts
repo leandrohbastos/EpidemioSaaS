@@ -1,17 +1,18 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import { getAuthToken, verifyToken } from '@/lib/auth';
+import { sanitizeCsvField } from '@/lib/crypto';
 
 export const dynamic = 'force-dynamic';
 
-// GET — Exportar dados para PDF/CSV/Excel
+// GET — Exportar dados para PDF/CSV/Excel com proteção anti-CSV Injection (CWE-1236)
 export async function GET(request: Request) {
   try {
     const token = getAuthToken(request);
     if (!token) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 
     const payload = verifyToken(token);
-    if (!payload) return NextResponse.json({ error: 'Sessão inválida.' }, { status: 401 });
+    if (!payload) return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
 
     const municipalityId = payload.municipalityId;
     if (!municipalityId && payload.papel !== 'superadmin') {
@@ -53,6 +54,7 @@ export async function GET(request: Request) {
         municipality: { select: { nome: true } },
       },
       orderBy: { createdAt: 'desc' },
+      take: 2000,
     });
 
     // Apply classification filter
@@ -61,7 +63,7 @@ export async function GET(request: Request) {
       filtered = sessions.filter(s => s.result?.classificacao === classificacao);
     }
 
-    // LGPD: mask personal data for aggregate exports
+    // LGPD: mask personal data for non-clinical roles
     const isNominalAllowed = payload.papel === 'saude' || payload.papel === 'gestor' || payload.papel === 'superadmin';
 
     const exportData = filtered.map(s => {
@@ -72,7 +74,7 @@ export async function GET(request: Request) {
 
       return {
         data: s.createdAt.toISOString().split('T')[0],
-        hora: s.createdAt.toISOString().split('T')[1]?.substring(0, 5),
+        hora: s.createdAt.toISOString().split('T')[1]?.substring(0, 5) || '',
         municipio: s.municipality?.nome || 'N/A',
         nome: isNominalAllowed ? (s.nome || 'Anônimo') : 'Oculto (LGPD)',
         bairro: s.bairro || 'Não informado',
@@ -84,15 +86,23 @@ export async function GET(request: Request) {
       };
     });
 
-    // Se formato é CSV, retornar como text/csv
+    // Se formato é CSV, retornar com sanitização anti-Formula Injection (CWE-1236)
     if (formato === 'csv') {
       const headers = ['Data', 'Hora', 'Município', 'Nome', 'Bairro', 'Classificação', 'Score', 'Unidade Indicada', 'Alertas', 'Status'];
       const csvLines = [headers.join(';')];
 
       exportData.forEach(row => {
         csvLines.push([
-          row.data, row.hora, row.municipio, row.nome, row.bairro,
-          row.classificacao, row.score, row.unidadeIndicada, row.alertas, row.status
+          sanitizeCsvField(row.data),
+          sanitizeCsvField(row.hora),
+          sanitizeCsvField(row.municipio),
+          sanitizeCsvField(row.nome),
+          sanitizeCsvField(row.bairro),
+          sanitizeCsvField(row.classificacao),
+          sanitizeCsvField(row.score),
+          sanitizeCsvField(row.unidadeIndicada),
+          sanitizeCsvField(row.alertas),
+          sanitizeCsvField(row.status),
         ].join(';'));
       });
 
@@ -100,6 +110,7 @@ export async function GET(request: Request) {
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
           'Content-Disposition': 'attachment; filename=relatorio-desmanchar.csv',
+          'X-Content-Type-Options': 'nosniff',
         },
       });
     }
@@ -109,8 +120,8 @@ export async function GET(request: Request) {
       geradoEm: new Date().toISOString(),
       dados: exportData,
     });
-  } catch (error: any) {
-    console.error('Erro ao exportar dados:', error);
-    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+  } catch (error) {
+    console.error('[Security Export Error]:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: 'Erro interno ao exportar dados.' }, { status: 500 });
   }
 }

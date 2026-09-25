@@ -102,6 +102,8 @@ model ResponseSession {
   result          TriageResult?
   funnelEvents    FunnelEvent[]
 
+  @@index([municipalityId, status, createdAt])
+  @@index([createdAt])
   @@map("response_sessions")
 }
 
@@ -127,6 +129,7 @@ model TriageResult {
   regrasAplicadas String          @map("regras_aplicadas") // JSON array of rules applied
   createdAt       DateTime        @default(now()) @map("created_at")
 
+  @@index([classificacao])
   @@map("triage_results")
 }
 
@@ -168,5 +171,6 @@ model AuditLog {
   registroId  String    @map("registro_id")
   createdAt   DateTime  @default(now()) @map("created_at")
 
+  @@index([adminUserId, createdAt])
   @@map("audit_logs")
 }

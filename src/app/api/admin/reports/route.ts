@@ -220,10 +220,10 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json(resultData);
-  } catch (error: any) {
-    console.error('Erro ao gerar relatório estatístico:', error);
+  } catch (error) {
+    console.error('[Security Reports Error]:', error instanceof Error ? error.message : 'Unknown error');
     return NextResponse.json(
-      { error: 'Erro interno do servidor', details: error.message },
+      { error: 'Erro interno ao gerar relatório estatístico.' },
       { status: 500 }
     );
   }

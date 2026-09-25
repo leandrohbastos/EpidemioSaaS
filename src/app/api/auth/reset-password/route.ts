@@ -1,39 +1,75 @@
 import { NextResponse } from "next/server";
-import { PrismaClient } from "@prisma/client";
+import prisma from "@/lib/db";
 import bcrypt from "bcryptjs";
-
-const prisma = new PrismaClient();
+import { hashToken } from "@/lib/crypto";
+import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 
 export async function POST(request: Request) {
   try {
-    const { token, newPassword } = await request.json();
+    // 1. Rate limiting contra brute force de tokens
+    const clientIp = getClientIp(request);
+    const rateLimit = checkRateLimit(`reset-pw:${clientIp}`, {
+      limit: 5,
+      windowMs: 15 * 60 * 1000,
+    });
 
-    if (!token || !newPassword) {
+    if (!rateLimit.success) {
+      return NextResponse.json(
+        { error: "Muitas tentativas. Aguarde alguns minutos antes de tentar novamente." },
+        { status: 429 }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: "Payload inválido." }, { status: 400 });
+    }
+
+    const { token, newPassword } = body;
+
+    if (!token || !newPassword || typeof token !== 'string' || typeof newPassword !== 'string') {
       return NextResponse.json({ error: "Token e nova senha são obrigatórios." }, { status: 400 });
     }
 
-    if (newPassword.length < 6) {
-      return NextResponse.json({ error: "A nova senha deve ter no mínimo 6 caracteres." }, { status: 400 });
+    // 2. Política de senha forte (mínimo 8 caracteres, contendo letras e números)
+    if (newPassword.length < 8) {
+      return NextResponse.json(
+        { error: "A nova senha deve ter no mínimo 8 caracteres." },
+        { status: 400 }
+      );
     }
 
-    // Busca o usuário pelo token que não esteja expirado
+    if (!/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      return NextResponse.json(
+        { error: "A nova senha deve conter pelo menos uma letra e um número." },
+        { status: 400 }
+      );
+    }
+
+    // 3. Hashing do token recebido para buscar no banco
+    const hashedToken = hashToken(token.trim());
+
     const user = await prisma.adminUser.findFirst({
       where: {
-        resetToken: token,
+        resetToken: hashedToken,
         resetTokenExpires: {
-          gt: new Date(), // A data de expiração deve ser maior que agora
+          gt: new Date(), // Não expirado
         },
       },
     });
 
     if (!user) {
-      return NextResponse.json({ error: "Token inválido ou expirado." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Token inválido, expirado ou já utilizado." },
+        { status: 400 }
+      );
     }
 
-    // Hash da nova senha
-    const passwordHash = await bcrypt.hash(newPassword, 10);
+    // 4. Hash seguro da nova senha com bcrypt (fator de custo 12)
+    const salt = await bcrypt.genSalt(12);
+    const passwordHash = await bcrypt.hash(newPassword, salt);
 
-    // Atualiza a senha e invalida o token
+    // 5. Invalida o token imediatamente e salva nova senha
     await prisma.adminUser.update({
       where: { id: user.id },
       data: {
@@ -46,7 +82,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "Senha redefinida com sucesso!" });
 
   } catch (error) {
-    console.error("Erro no reset-password:", error);
-    return NextResponse.json({ error: "Erro interno do servidor." }, { status: 500 });
+    console.error("[Security Reset-Password Error]:", error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: "Erro interno ao redefinir senha." }, { status: 500 });
   }
 }

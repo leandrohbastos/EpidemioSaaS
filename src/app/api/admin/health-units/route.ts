@@ -10,16 +10,23 @@ export async function GET(request: Request) {
     if (!token) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 
     const payload = verifyToken(token);
-    if (!payload) return NextResponse.json({ error: 'Sessão inválida.' }, { status: 401 });
+    if (!payload) return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
 
     const { searchParams } = new URL(request.url);
-    const municipalityId = searchParams.get('municipalityId') || payload.municipalityId;
+    const requestedMunicipalityId = searchParams.get('municipalityId');
 
-    if (!municipalityId && payload.papel !== 'superadmin') {
-      return NextResponse.json({ error: 'Município não identificado.' }, { status: 400 });
+    // BOLA/IDOR Protection: Gestores municipais só acessam unidades do seu próprio município
+    let targetMunicipalityId: string | null = payload.municipalityId;
+
+    if (payload.papel === 'superadmin') {
+      targetMunicipalityId = requestedMunicipalityId || null;
+    } else {
+      if (!targetMunicipalityId) {
+        return NextResponse.json({ error: 'Usuário sem município vinculado.' }, { status: 403 });
+      }
     }
 
-    const whereClause = municipalityId ? { municipalityId } : {};
+    const whereClause = targetMunicipalityId ? { municipalityId: targetMunicipalityId } : {};
 
     const units = await prisma.healthUnit.findMany({
       where: whereClause,
@@ -27,9 +34,9 @@ export async function GET(request: Request) {
     });
 
     return NextResponse.json(units);
-  } catch (error: any) {
-    console.error('Erro ao listar unidades de saúde:', error);
-    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+  } catch (error) {
+    console.error('[Security Health-Units GET Error]:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: 'Erro interno ao listar unidades.' }, { status: 500 });
   }
 }
 
@@ -39,12 +46,25 @@ export async function POST(request: Request) {
     if (!token) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 
     const payload = verifyToken(token);
-    if (!payload) return NextResponse.json({ error: 'Sessão inválida.' }, { status: 401 });
+    if (!payload) return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
 
-    const body = await request.json();
+    // Verificação de permissão RBAC (mínimo editor - nível 2)
+    if (payload.nivelAcesso && payload.nivelAcesso < 2) {
+      return NextResponse.json({ error: 'Nível de permissão insuficiente para cadastrar unidades.' }, { status: 403 });
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Payload inválido.' }, { status: 400 });
+    }
+
     const { nome, tipo, endereco, bairro, lat, lng, horario, telefone, municipalityId } = body;
 
-    const targetMunicipalityId = municipalityId || payload.municipalityId;
+    // BOLA/IDOR Protection: Gestor não pode criar unidades para outro município
+    let targetMunicipalityId = payload.municipalityId;
+    if (payload.papel === 'superadmin') {
+      targetMunicipalityId = municipalityId || payload.municipalityId;
+    }
 
     if (!targetMunicipalityId) {
       return NextResponse.json({ error: 'Município não identificado.' }, { status: 400 });
@@ -54,32 +74,35 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Campos obrigatórios: nome, tipo, endereco, bairro, horario.' }, { status: 400 });
     }
 
+    const parsedLat = lat !== undefined && lat !== null && lat !== '' ? parseFloat(lat) : null;
+    const parsedLng = lng !== undefined && lng !== null && lng !== '' ? parseFloat(lng) : null;
+
     const unit = await prisma.healthUnit.create({
       data: {
         municipalityId: targetMunicipalityId,
-        nome,
-        tipo,
-        endereco,
-        bairro,
-        lat: lat ? parseFloat(lat) : null,
-        lng: lng ? parseFloat(lng) : null,
-        horario,
-        telefone: telefone || null,
+        nome: String(nome).trim().substring(0, 150),
+        tipo: String(tipo).trim().substring(0, 50),
+        endereco: String(endereco).trim().substring(0, 200),
+        bairro: String(bairro).trim().substring(0, 100),
+        lat: parsedLat !== null && !isNaN(parsedLat) ? parsedLat : null,
+        lng: parsedLng !== null && !isNaN(parsedLng) ? parsedLng : null,
+        horario: String(horario).trim().substring(0, 100),
+        telefone: telefone ? String(telefone).trim().substring(0, 30) : null,
       },
     });
 
     await prisma.auditLog.create({
       data: {
         adminUserId: payload.userId,
-        acao: `Criou unidade de saúde: ${nome}`,
+        acao: `Criou unidade de saúde: ${unit.nome}`,
         tabela: 'health_units',
         registroId: unit.id,
       },
     });
 
     return NextResponse.json(unit, { status: 201 });
-  } catch (error: any) {
-    console.error('Erro ao criar unidade de saúde:', error);
-    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+  } catch (error) {
+    console.error('[Security Health-Units POST Error]:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: 'Erro interno ao criar unidade.' }, { status: 500 });
   }
 }

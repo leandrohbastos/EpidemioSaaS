@@ -4,27 +4,32 @@ import { getAuthToken, verifyToken } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
-// GET — Listar todos os municípios (com contagem de triagens)
+// GET — Listar todos os municípios
 export async function GET(request: Request) {
   try {
     const token = getAuthToken(request);
     if (!token) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 
     const payload = verifyToken(token);
-    if (!payload) return NextResponse.json({ error: 'Sessão inválida.' }, { status: 401 });
+    if (!payload) return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
 
     if (payload.papel !== 'superadmin') {
-      return NextResponse.json({ error: 'Apenas super administradores podem acessar.' }, { status: 403 });
+      return NextResponse.json({ error: 'Acesso restrito ao Super Administrador.' }, { status: 403 });
     }
 
     const municipalities = await prisma.municipality.findMany({
       include: {
+        workspaces: {
+          select: { id: true, nome: true, slug: true, tipo: true, ativo: true, updatedAt: true },
+          orderBy: { createdAt: 'asc' },
+        },
         _count: {
           select: {
             sessions: true,
             adminUsers: true,
             healthUnits: true,
             qrSources: true,
+            workspaces: true,
           },
         },
       },
@@ -32,116 +37,138 @@ export async function GET(request: Request) {
     });
 
     return NextResponse.json(municipalities);
-  } catch (error: any) {
-    console.error('Erro ao listar municípios:', error);
-    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+  } catch (error) {
+    console.error('[Security Municipios GET Error]:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: 'Erro interno ao listar municípios.' }, { status: 500 });
   }
 }
 
-// POST — Criar novo município
+// POST — Criar novo município com seleção customizada de templates
 export async function POST(request: Request) {
   try {
     const token = getAuthToken(request);
     if (!token) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 
     const payload = verifyToken(token);
-    if (!payload) return NextResponse.json({ error: 'Sessão inválida.' }, { status: 401 });
+    if (!payload) return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
 
     if (payload.papel !== 'superadmin') {
-      return NextResponse.json({ error: 'Apenas super administradores podem criar municípios.' }, { status: 403 });
+      return NextResponse.json({ error: 'Acesso restrito ao Super Administrador.' }, { status: 403 });
     }
 
-    const body = await request.json();
-    const { nome, uf, slug, corPrincipal, corSecundaria, contatoEmail, contatoTelefone, logoUrl } = body;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Payload inválido.' }, { status: 400 });
+    }
+
+    const { nome, uf, slug, corPrincipal, corSecundaria, contatoEmail, contatoTelefone, logoUrl, selectedTemplates } = body;
 
     if (!nome || !uf || !slug) {
       return NextResponse.json({ error: 'Nome, UF e slug são obrigatórios.' }, { status: 400 });
     }
 
+    const sanitizedSlug = String(slug).toLowerCase().replace(/[^a-z0-9-]/g, '');
+    if (!sanitizedSlug) {
+      return NextResponse.json({ error: 'Slug inválido. Use apenas letras minúsculas, números e hífens.' }, { status: 400 });
+    }
+
     // Verificar se slug já existe
-    const existing = await prisma.municipality.findUnique({ where: { slug } });
+    const existing = await prisma.municipality.findUnique({ where: { slug: sanitizedSlug } });
     if (existing) {
       return NextResponse.json({ error: 'Já existe um município com esse slug.' }, { status: 409 });
     }
 
-    // Import default form config here (or dynamic import)
+    const { AVAILABLE_TEMPLATES } = await import('@/lib/templates');
     const { defaultFormConfig } = await import('@/lib/defaultFormConfig');
 
     const municipality = await prisma.municipality.create({
       data: {
-        nome,
-        uf: uf.toUpperCase(),
-        slug: slug.toLowerCase().replace(/[^a-z0-9-]/g, ''),
-        corPrincipal: corPrincipal || '#2E7D5B',
-        corSecundaria: corSecundaria || '#D98E6A',
-        contatoEmail: contatoEmail || null,
-        contatoTelefone: contatoTelefone || null,
+        nome: String(nome).trim().substring(0, 100),
+        uf: String(uf).trim().toUpperCase().substring(0, 2),
+        slug: sanitizedSlug,
+        corPrincipal: corPrincipal ? String(corPrincipal).substring(0, 10) : '#2E7D5B',
+        corSecundaria: corSecundaria ? String(corSecundaria).substring(0, 10) : '#D98E6A',
+        contatoEmail: contatoEmail ? String(contatoEmail).trim().substring(0, 100) : null,
+        contatoTelefone: contatoTelefone ? String(contatoTelefone).trim().substring(0, 30) : null,
         configFormulario: defaultFormConfig,
-        logoUrl: logoUrl || null,
+        logoUrl: logoUrl ? String(logoUrl).trim().substring(0, 300) : null,
         ativo: true,
       },
     });
 
-    // Auto-criar workspaces modelo para o novo município
-    const { defaultQuizConfig } = await import('@/lib/defaultQuizConfig');
+    // Definir quais modelos serão criados para este município
+    const templatesToInstall = Array.isArray(selectedTemplates) && selectedTemplates.length > 0
+      ? selectedTemplates
+      : ['hanseniase', 'quiz'];
 
-    await prisma.formWorkspace.createMany({
-      data: [
-        {
-          municipalityId: municipality.id,
-          nome: 'Triagem Hanseníase',
-          slug: 'triagem',
-          tipo: 'formulario',
-          configFormulario: defaultFormConfig,
-          configRegras: defaultFormConfig.rules || [],
-        },
-        {
-          municipalityId: municipality.id,
-          nome: 'Quiz Educativo',
-          slug: 'quiz-educativo',
-          tipo: 'quiz',
-          configFormulario: defaultQuizConfig,
-          configRegras: [],
-        },
-      ],
-    });
+    const workspacesData = templatesToInstall
+      .map((key: string) => AVAILABLE_TEMPLATES[key])
+      .filter(Boolean)
+      .map((t) => ({
+        municipalityId: municipality.id,
+        nome: t.name,
+        slug: t.slug,
+        tipo: t.type,
+        configFormulario: t.config,
+        configRegras: t.defaultRules,
+        ativo: true,
+      }));
 
-    // Audit log
+    if (workspacesData.length > 0) {
+      await prisma.formWorkspace.createMany({
+        data: workspacesData,
+      });
+    }
+
     await prisma.auditLog.create({
       data: {
         adminUserId: payload.userId,
-        acao: `Criou município: ${nome} (${uf}) com workspaces modelo`,
+        acao: `Criou município: ${municipality.nome} (${municipality.uf}) com ${workspacesData.length} modelo(s) de fluxo`,
         tabela: 'municipalities',
         registroId: municipality.id,
       },
     });
 
     return NextResponse.json(municipality, { status: 201 });
-  } catch (error: any) {
-    console.error('Erro ao criar município:', error);
-    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+  } catch (error) {
+    console.error('[Security Municipios POST Error]:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: 'Erro interno ao criar município.' }, { status: 500 });
   }
 }
 
-// PATCH — Atualizar município
+// PATCH — Atualizar município (Whitelist estrita anti-Mass Assignment)
 export async function PATCH(request: Request) {
   try {
     const token = getAuthToken(request);
     if (!token) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 
     const payload = verifyToken(token);
-    if (!payload) return NextResponse.json({ error: 'Sessão inválida.' }, { status: 401 });
+    if (!payload) return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
 
     if (payload.papel !== 'superadmin') {
-      return NextResponse.json({ error: 'Sem permissão.' }, { status: 403 });
+      return NextResponse.json({ error: 'Acesso restrito ao Super Administrador.' }, { status: 403 });
     }
 
-    const body = await request.json();
-    const { id, ...updateData } = body;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Payload inválido.' }, { status: 400 });
+    }
 
-    if (!id) {
+    const { id, nome, uf, corPrincipal, corSecundaria, contatoEmail, contatoTelefone, logoUrl, ativo } = body;
+
+    if (!id || typeof id !== 'string') {
       return NextResponse.json({ error: 'ID do município é obrigatório.' }, { status: 400 });
     }
+
+    const updateData: any = {};
+    if (nome !== undefined) updateData.nome = String(nome).trim().substring(0, 100);
+    if (uf !== undefined) updateData.uf = String(uf).trim().toUpperCase().substring(0, 2);
+    if (corPrincipal !== undefined) updateData.corPrincipal = String(corPrincipal).substring(0, 10);
+    if (corSecundaria !== undefined) updateData.corSecundaria = String(corSecundaria).substring(0, 10);
+    if (contatoEmail !== undefined) updateData.contatoEmail = contatoEmail ? String(contatoEmail).trim().substring(0, 100) : null;
+    if (contatoTelefone !== undefined) updateData.contatoTelefone = contatoTelefone ? String(contatoTelefone).trim().substring(0, 30) : null;
+    if (logoUrl !== undefined) updateData.logoUrl = logoUrl ? String(logoUrl).trim().substring(0, 300) : null;
+    if (ativo !== undefined) updateData.ativo = Boolean(ativo);
 
     const municipality = await prisma.municipality.update({
       where: { id },
@@ -158,9 +185,9 @@ export async function PATCH(request: Request) {
     });
 
     return NextResponse.json(municipality);
-  } catch (error: any) {
-    console.error('Erro ao atualizar município:', error);
-    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+  } catch (error) {
+    console.error('[Security Municipios PATCH Error]:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: 'Erro interno ao atualizar município.' }, { status: 500 });
   }
 }
 
@@ -171,10 +198,10 @@ export async function DELETE(request: Request) {
     if (!token) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 
     const payload = verifyToken(token);
-    if (!payload) return NextResponse.json({ error: 'Sessão inválida.' }, { status: 401 });
+    if (!payload) return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
 
     if (payload.papel !== 'superadmin') {
-      return NextResponse.json({ error: 'Sem permissão.' }, { status: 403 });
+      return NextResponse.json({ error: 'Acesso restrito ao Super Administrador.' }, { status: 403 });
     }
 
     const { searchParams } = new URL(request.url);
@@ -199,8 +226,8 @@ export async function DELETE(request: Request) {
     });
 
     return NextResponse.json({ success: true });
-  } catch (error: any) {
-    console.error('Erro ao desativar município:', error);
-    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+  } catch (error) {
+    console.error('[Security Municipios DELETE Error]:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: 'Erro interno ao desativar município.' }, { status: 500 });
   }
 }

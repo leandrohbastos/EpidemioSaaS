@@ -20,7 +20,8 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json({ success: true, message: 'Configurações mestras sincronizadas.' });
-  } catch (error: any) {
-    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+  } catch (error) {
+    console.error('[Security Sync Error]:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: 'Erro interno ao sincronizar configurações.' }, { status: 500 });
   }
 }

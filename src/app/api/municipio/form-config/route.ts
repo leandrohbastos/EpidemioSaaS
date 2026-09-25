@@ -34,9 +34,9 @@ export async function GET(request: Request) {
       slug: municipality.slug,
       workspaces: municipality.workspaces
     });
-  } catch (error: any) {
-    console.error('Erro ao buscar workspaces:', error);
-    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+  } catch (error) {
+    console.error('[Security FormConfig GET Error]:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: 'Erro interno ao consultar configurações.' }, { status: 500 });
   }
 }
 
@@ -54,18 +54,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Nível de acesso insuficiente para criar pastas.' }, { status: 403 });
     }
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Payload inválido.' }, { status: 400 });
+    }
+
     const { nome, slug, tipo = 'formulario' } = body;
 
     if (!nome || !slug) {
       return NextResponse.json({ error: 'Nome e slug são obrigatórios.' }, { status: 400 });
     }
 
+    const sanitizedSlug = String(slug).toLowerCase().replace(/[^a-z0-9-]/g, '');
+
     const existing = await prisma.formWorkspace.findUnique({
       where: {
         municipalityId_slug: {
           municipalityId: payload.municipalityId,
-          slug
+          slug: sanitizedSlug
         }
       }
     });
@@ -87,18 +93,18 @@ export async function POST(request: Request) {
     const workspace = await prisma.formWorkspace.create({
       data: {
         municipalityId: payload.municipalityId,
-        nome,
-        slug,
-        tipo,
+        nome: String(nome).trim().substring(0, 100),
+        slug: sanitizedSlug,
+        tipo: tipo === 'quiz' ? 'quiz' : 'formulario',
         configFormulario: templateConfig,
         configRegras: tipo === 'formulario' ? (templateConfig.rules || []) : []
       }
     });
 
     return NextResponse.json(workspace, { status: 201 });
-  } catch (error: any) {
-    console.error('Erro ao criar workspace:', error);
-    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+  } catch (error) {
+    console.error('[Security FormConfig POST Error]:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: 'Erro interno ao criar workspace.' }, { status: 500 });
   }
 }
 
@@ -116,14 +122,18 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Nível de acesso insuficiente para salvar alterações.' }, { status: 403 });
     }
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Payload inválido.' }, { status: 400 });
+    }
+
     const { id, configFormulario, configRegras, ativo } = body;
 
-    if (!id) {
+    if (!id || typeof id !== 'string') {
       return NextResponse.json({ error: 'ID da pasta é obrigatório.' }, { status: 400 });
     }
 
-    // Verificar se a pasta pertence ao municipio logado
+    // BOLA/IDOR: Verificar se a pasta pertence ao municipio logado
     const workspace = await prisma.formWorkspace.findUnique({ where: { id } });
     if (!workspace || workspace.municipalityId !== payload.municipalityId) {
       return NextResponse.json({ error: 'Pasta não encontrada.' }, { status: 404 });
@@ -134,14 +144,14 @@ export async function PUT(request: Request) {
       data: {
         configFormulario: configFormulario !== undefined ? configFormulario : undefined,
         configRegras: configRegras !== undefined ? configRegras : undefined,
-        ativo: ativo !== undefined ? ativo : undefined,
+        ativo: ativo !== undefined ? Boolean(ativo) : undefined,
       },
     });
 
     return NextResponse.json({ message: 'Pasta atualizada com sucesso.' });
-  } catch (error: any) {
-    console.error('Erro ao atualizar workspace:', error);
-    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+  } catch (error) {
+    console.error('[Security FormConfig PUT Error]:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: 'Erro interno ao atualizar workspace.' }, { status: 500 });
   }
 }
 
@@ -172,8 +182,8 @@ export async function DELETE(request: Request) {
     await prisma.formWorkspace.delete({ where: { id } });
 
     return NextResponse.json({ success: true });
-  } catch (error: any) {
-    console.error('Erro ao excluir workspace:', error);
-    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+  } catch (error) {
+    console.error('[Security FormConfig DELETE Error]:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: 'Erro interno ao excluir workspace.' }, { status: 500 });
   }
 }

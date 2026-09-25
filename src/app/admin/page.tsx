@@ -3,7 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import {
   Shield, LogOut, LayoutDashboard, Building2, Users, Plus,
-  AlertCircle, TrendingUp, Activity, UserCheck, X, Eye, EyeOff, FileText, Download
+  AlertCircle, TrendingUp, Activity, UserCheck, X, Eye, EyeOff, FileText, Download,
+  Layers, GitBranch, CheckCircle2, Sparkles, HelpCircle
 } from 'lucide-react';
 import Link from 'next/link';
 import AdminReportsView from '@/components/AdminReportsView';
@@ -35,6 +36,14 @@ interface StatsData {
   };
 }
 
+interface WorkspaceItem {
+  id: string;
+  nome: string;
+  slug: string;
+  tipo: string;
+  ativo: boolean;
+}
+
 interface Municipality {
   id: string;
   nome: string;
@@ -47,7 +56,8 @@ interface Municipality {
   contatoTelefone?: string;
   logoUrl?: string;
   createdAt: string;
-  _count: { sessions: number; adminUsers: number; healthUnits: number; qrSources: number };
+  workspaces?: WorkspaceItem[];
+  _count: { sessions: number; adminUsers: number; healthUnits: number; qrSources: number; workspaces?: number };
 }
 
 interface AdminUserItem {
@@ -86,8 +96,62 @@ export default function AdminPage() {
   const [editingMuniId, setEditingMuniId] = useState<string | null>(null);
   const [showUserModal, setShowUserModal] = useState(false);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
-  const [muniForm, setMuniForm] = useState({ nome: '', uf: '', slug: '', corPrincipal: '#2E7D5B', corSecundaria: '#D98E6A', contatoEmail: '', contatoTelefone: '', logoUrl: '' });
+  
+  // Modelos de Fluxos (Templates)
+  const [showTemplateModal, setShowTemplateModal] = useState(false);
+  const [selectedMuniForTemplate, setSelectedMuniForTemplate] = useState<Municipality | null>(null);
+  const [selectedTemplateKey, setSelectedTemplateKey] = useState<string>('dengue');
+  const [templateSending, setTemplateSending] = useState(false);
+
+  const [muniForm, setMuniForm] = useState({
+    nome: '',
+    uf: '',
+    slug: '',
+    corPrincipal: '#2E7D5B',
+    corSecundaria: '#D98E6A',
+    contatoEmail: '',
+    contatoTelefone: '',
+    logoUrl: '',
+    selectedTemplates: ['hanseniase', 'dengue', 'tuberculose', 'quiz'] as string[],
+  });
+
   const [userForm, setUserForm] = useState({ nome: '', email: '', password: '', papel: 'gestor', nivelAcesso: 3, municipalityId: '' });
+
+  // Lista dos modelos disponíveis no catálogo
+  const CATALOG_TEMPLATES = [
+    {
+      key: 'hanseniase',
+      title: 'Hanseníase (DES-MANCHAR)',
+      desc: 'Detecção de manchas, dormência e perda de sensibilidade com fluxo de alta sensibilidade.',
+      badge: 'Dermatoneurológico',
+      color: '#2E7D5B',
+      slug: 'triagem'
+    },
+    {
+      key: 'dengue',
+      title: 'Dengue & Arboviroses',
+      desc: 'Classificação de risco clínico (A/B/C/D), sinais de alarme imediatos e focos domiciliares.',
+      badge: 'Arbovirose / Urgência',
+      color: '#C0392B',
+      slug: 'dengue'
+    },
+    {
+      key: 'tuberculose',
+      title: 'Tuberculose (Respiratório)',
+      desc: 'Busca ativa de Sintomáticos Respiratórios (tosse >= 3 semanas) e indicação de baciloscopia.',
+      badge: 'Respiratório / PNCT',
+      color: '#2980B9',
+      slug: 'tuberculose'
+    },
+    {
+      key: 'quiz',
+      title: 'Quiz Educativo & Mitos',
+      desc: 'Jogo interativo com 5 perguntas e explicações didáticas para escolas e UBS.',
+      badge: 'Educação em Saúde',
+      color: '#D98E6A',
+      slug: 'quiz-educativo'
+    }
+  ];
 
   useEffect(() => {
     const t = localStorage.getItem('admin_token');
@@ -173,13 +237,62 @@ export default function AdminPage() {
       if (res.ok) {
         setShowMuniModal(false);
         setEditingMuniId(null);
-        setMuniForm({ nome: '', uf: '', slug: '', corPrincipal: '#2E7D5B', corSecundaria: '#D98E6A', contatoEmail: '', contatoTelefone: '', logoUrl: '' });
+        setMuniForm({
+          nome: '',
+          uf: '',
+          slug: '',
+          corPrincipal: '#2E7D5B',
+          corSecundaria: '#D98E6A',
+          contatoEmail: '',
+          contatoTelefone: '',
+          logoUrl: '',
+          selectedTemplates: ['hanseniase', 'dengue', 'tuberculose', 'quiz'],
+        });
         fetchAll();
       } else {
         const data = await res.json();
         alert(data.error || 'Erro ao salvar município.');
       }
     } catch { alert('Erro de conexão.'); }
+  };
+
+  const injectTemplateToMunicipio = async () => {
+    if (!selectedMuniForTemplate || !selectedTemplateKey) return;
+    setTemplateSending(true);
+    try {
+      const res = await fetch('/api/admin/municipios/templates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          municipalityId: selectedMuniForTemplate.id,
+          templateKey: selectedTemplateKey,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        alert(data.message || 'Modelo injetado com sucesso no município!');
+        setShowTemplateModal(false);
+        setSelectedMuniForTemplate(null);
+        fetchAll();
+      } else {
+        alert(data.error || 'Falha ao injetar modelo.');
+      }
+    } catch {
+      alert('Erro de conexão ao enviar modelo.');
+    } finally {
+      setTemplateSending(false);
+    }
+  };
+
+  const toggleTemplateSelection = (key: string) => {
+    setMuniForm(prev => {
+      const exists = prev.selectedTemplates.includes(key);
+      if (exists) {
+        return { ...prev, selectedTemplates: prev.selectedTemplates.filter(k => k !== key) };
+      } else {
+        return { ...prev, selectedTemplates: [...prev.selectedTemplates, key] };
+      }
+    });
   };
 
   const saveUsuario = async () => {
@@ -478,9 +591,9 @@ export default function AdminPage() {
                   <tr>
                     <th>Município</th>
                     <th>Slug</th>
+                    <th>Modelos Ativos</th>
                     <th>Triagens</th>
                     <th>Unidades</th>
-                    <th>Contato</th>
                     <th>Status</th>
                     <th>Ações</th>
                   </tr>
@@ -496,24 +609,72 @@ export default function AdminPage() {
                             <div style={{ width: 12, height: 12, borderRadius: 3, background: m.corPrincipal }} />
                             <div>
                               <div style={{ fontWeight: 700 }}>{m.nome}</div>
-                              <div style={{ fontSize: 12, color: '#9CA3AF' }}>{m.uf}</div>
+                              <div style={{ fontSize: 12, color: '#9CA3AF' }}>{m.uf} • {m.contatoEmail || 'sem email'}</div>
                             </div>
                           </div>
                         </td>
                         <td><code style={{ fontSize: 13, background: '#F3F4F6', padding: '2px 8px', borderRadius: 4 }}>/{m.slug}</code></td>
+                        <td>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                            {m.workspaces && m.workspaces.length > 0 ? (
+                              m.workspaces.map(w => {
+                                let badgeBg = '#E0F2FE';
+                                let badgeColor = '#0369A1';
+                                if (w.slug.includes('triagem')) { badgeBg = '#DCFCE7'; badgeColor = '#15803D'; }
+                                if (w.slug.includes('dengue')) { badgeBg = '#FEE2E2'; badgeColor = '#B91C1C'; }
+                                if (w.slug.includes('tuberculose')) { badgeBg = '#E0F2FE'; badgeColor = '#0284C7'; }
+                                if (w.tipo === 'quiz') { badgeBg = '#FFEDD5'; badgeColor = '#C2410C'; }
+
+                                return (
+                                  <span
+                                    key={w.id}
+                                    style={{
+                                      fontSize: 11,
+                                      fontWeight: 600,
+                                      padding: '2px 6px',
+                                      borderRadius: 4,
+                                      background: badgeBg,
+                                      color: badgeColor,
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: 3,
+                                    }}
+                                  >
+                                    <GitBranch size={10} />
+                                    {w.nome}
+                                  </span>
+                                );
+                              })
+                            ) : (
+                              <span style={{ fontSize: 12, color: '#9CA3AF' }}>Nenhum fluxo</span>
+                            )}
+                          </div>
+                        </td>
                         <td style={{ fontWeight: 600 }}>{m._count.sessions}</td>
                         <td>{m._count.healthUnits}</td>
-                        <td style={{ fontSize: 13, color: '#6B7280' }}>{m.contatoEmail || '—'}</td>
                         <td>
                           <span className={`badge ${m.ativo ? 'badge-green' : 'badge-gray'}`}>
                             {m.ativo ? 'Ativo' : 'Inativo'}
                           </span>
                         </td>
                         <td>
-                          <div style={{ display: 'flex', gap: '8px' }}>
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                             <button
                               className="action-btn secondary"
-                              style={{ padding: '6px 12px', fontSize: 12 }}
+                              style={{ padding: '5px 10px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4, background: '#F0FDF4', color: '#166534', borderColor: '#BBF7D0' }}
+                              onClick={() => {
+                                setSelectedMuniForTemplate(m);
+                                setSelectedTemplateKey('dengue');
+                                setShowTemplateModal(true);
+                              }}
+                              title="Enviar novo modelo de fluxo pré-pronto para este município"
+                            >
+                              <Layers size={13} />
+                              + Modelo
+                            </button>
+                            <button
+                              className="action-btn secondary"
+                              style={{ padding: '5px 10px', fontSize: 12 }}
                               onClick={() => {
                                 setEditingMuniId(m.id);
                                 setMuniForm({
@@ -524,7 +685,8 @@ export default function AdminPage() {
                                   corSecundaria: m.corSecundaria || '#D98E6A',
                                   contatoEmail: m.contatoEmail || '',
                                   contatoTelefone: m.contatoTelefone || '',
-                                  logoUrl: m.logoUrl || ''
+                                  logoUrl: m.logoUrl || '',
+                                  selectedTemplates: ['hanseniase', 'dengue', 'tuberculose', 'quiz'],
                                 });
                                 setShowMuniModal(true);
                               }}
@@ -533,7 +695,7 @@ export default function AdminPage() {
                             </button>
                             <button
                               className={`action-btn ${m.ativo ? 'danger' : 'primary'}`}
-                              style={{ padding: '6px 12px', fontSize: 12 }}
+                              style={{ padding: '5px 10px', fontSize: 12 }}
                               onClick={() => toggleMunicipio(m.id, m.ativo)}
                             >
                               {m.ativo ? 'Desativar' : 'Ativar'}
@@ -644,12 +806,15 @@ export default function AdminPage() {
         )}
       </main>
 
-      {/* ========== MODAL: Criar Município ========== */}
+      {/* ========== MODAL: Criar / Editar Município ========== */}
       {showMuniModal && (
         <div className="modal-overlay" onClick={() => setShowMuniModal(false)}>
-          <div className="modal-card" onClick={e => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <h2 className="modal-title" style={{ marginBottom: 0 }}>{editingMuniId ? 'Editar Município' : 'Novo Município'}</h2>
+          <div className="modal-card" style={{ maxWidth: 620 }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <div>
+                <h2 className="modal-title" style={{ marginBottom: 4 }}>{editingMuniId ? 'Editar Município' : 'Novo Município'}</h2>
+                <p style={{ fontSize: 13, color: '#6B7280', margin: 0 }}>Configure os dados cadastrais e escolha os modelos clínicos iniciais.</p>
+              </div>
               <button onClick={() => setShowMuniModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF' }}><X size={20} /></button>
             </div>
 
@@ -668,6 +833,56 @@ export default function AdminPage() {
                 <input className="modal-input" placeholder="sao-luis" value={muniForm.slug} onChange={e => setMuniForm({ ...muniForm, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })} />
               </div>
             </div>
+
+            {/* Seleção de Modelos Iniciais (Apenas na criação) */}
+            {!editingMuniId && (
+              <div style={{ marginBottom: 18, border: '1px solid #E5E7EB', borderRadius: 8, padding: 14, background: '#F9FAFB' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                  <Sparkles size={16} color="#2A6E4B" />
+                  <label style={{ fontSize: 13, fontWeight: 700, color: '#1F2937' }}>
+                    Modelos de Fluxos Pré-Prontos para Instalar:
+                  </label>
+                </div>
+                <p style={{ fontSize: 12, color: '#4B5563', marginBottom: 10 }}>
+                  Selecione quais modelos clínicos você deseja já ativar no painel desta prefeitura:
+                </p>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  {CATALOG_TEMPLATES.map(tmpl => {
+                    const isSelected = muniForm.selectedTemplates.includes(tmpl.key);
+                    return (
+                      <div
+                        key={tmpl.key}
+                        onClick={() => toggleTemplateSelection(tmpl.key)}
+                        style={{
+                          border: isSelected ? `2px solid ${tmpl.color}` : '1px solid #D1D5DB',
+                          background: isSelected ? '#FFFFFF' : '#F3F4F6',
+                          borderRadius: 8,
+                          padding: '10px 12px',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: tmpl.color }}>
+                            {tmpl.title}
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => {}}
+                            style={{ cursor: 'pointer' }}
+                          />
+                        </div>
+                        <div style={{ fontSize: 11, color: '#6B7280', lineHeight: 1.3 }}>
+                          {tmpl.desc}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="modal-field">
               <label className="modal-label">Link da Logo (URL)</label>
@@ -697,7 +912,114 @@ export default function AdminPage() {
 
             <div className="modal-actions">
               <button className="action-btn secondary" onClick={() => setShowMuniModal(false)}>Cancelar</button>
-              <button className="action-btn primary" onClick={saveMunicipio} disabled={!muniForm.nome || !muniForm.uf || !muniForm.slug}>{editingMuniId ? 'Salvar Alterações' : 'Criar Município'}</button>
+              <button className="action-btn primary" onClick={saveMunicipio} disabled={!muniForm.nome || !muniForm.uf || !muniForm.slug}>
+                {editingMuniId ? 'Salvar Alterações' : 'Criar Município com Modelos'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========== MODAL: Enviar Modelo Sob Demanda ========== */}
+      {showTemplateModal && selectedMuniForTemplate && (
+        <div className="modal-overlay" onClick={() => setShowTemplateModal(false)}>
+          <div className="modal-card" style={{ maxWidth: 580 }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <div>
+                <h2 className="modal-title" style={{ marginBottom: 4 }}>
+                  Enviar Modelo de Fluxo
+                </h2>
+                <p style={{ fontSize: 13, color: '#6B7280', margin: 0 }}>
+                  Município de destino: <strong style={{ color: '#1F2937' }}>{selectedMuniForTemplate.nome} ({selectedMuniForTemplate.uf})</strong>
+                </p>
+              </div>
+              <button onClick={() => setShowTemplateModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF' }}><X size={20} /></button>
+            </div>
+
+            {/* Modelos que o município já possui */}
+            <div style={{ marginBottom: 16, padding: '10px 12px', background: '#F3F4F6', borderRadius: 8 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#374151', marginBottom: 6 }}>
+                Fluxos já ativos neste município:
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {selectedMuniForTemplate.workspaces && selectedMuniForTemplate.workspaces.length > 0 ? (
+                  selectedMuniForTemplate.workspaces.map(w => (
+                    <span key={w.id} style={{ fontSize: 11, background: '#FFFFFF', border: '1px solid #D1D5DB', padding: '3px 8px', borderRadius: 4, color: '#374151' }}>
+                      ✓ {w.nome} (/{w.slug})
+                    </span>
+                  ))
+                ) : (
+                  <span style={{ fontSize: 12, color: '#9CA3AF' }}>Nenhum fluxo cadastrado ainda.</span>
+                )}
+              </div>
+            </div>
+
+            <label className="modal-label" style={{ marginBottom: 8, display: 'block' }}>
+              Selecione o modelo clínico que deseja enviar:
+            </label>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 20 }}>
+              {CATALOG_TEMPLATES.map(tmpl => {
+                const isSelected = selectedTemplateKey === tmpl.key;
+                const alreadyHas = selectedMuniForTemplate.workspaces?.some(w => w.slug === tmpl.slug);
+
+                return (
+                  <div
+                    key={tmpl.key}
+                    onClick={() => setSelectedTemplateKey(tmpl.key)}
+                    style={{
+                      border: isSelected ? `2px solid ${tmpl.color}` : '1px solid #E5E7EB',
+                      background: isSelected ? '#FAF5FF' : '#FFFFFF',
+                      borderRadius: 8,
+                      padding: 12,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 12,
+                      transition: 'all 0.2s',
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      name="templateRadio"
+                      checked={isSelected}
+                      onChange={() => setSelectedTemplateKey(tmpl.key)}
+                      style={{ marginTop: 4, cursor: 'pointer' }}
+                    />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontWeight: 700, fontSize: 14, color: '#1F2937' }}>{tmpl.title}</span>
+                          <span style={{ fontSize: 11, fontWeight: 600, padding: '1px 6px', borderRadius: 4, background: `${tmpl.color}20`, color: tmpl.color }}>
+                            {tmpl.badge}
+                          </span>
+                        </div>
+                        {alreadyHas && (
+                          <span style={{ fontSize: 11, color: '#D97706', fontWeight: 600, background: '#FEF3C7', padding: '2px 6px', borderRadius: 4 }}>
+                            Já instalado (irá gerar cópia)
+                          </span>
+                        )}
+                      </div>
+                      <p style={{ fontSize: 12, color: '#6B7280', margin: 0, lineHeight: 1.4 }}>
+                        {tmpl.desc}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="modal-actions">
+              <button className="action-btn secondary" onClick={() => setShowTemplateModal(false)}>Cancelar</button>
+              <button
+                className="action-btn primary"
+                onClick={injectTemplateToMunicipio}
+                disabled={templateSending}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                <Layers size={16} />
+                {templateSending ? 'Enviando...' : 'Enviar e Ativar Modelo'}
+              </button>
             </div>
           </div>
         </div>

@@ -5,6 +5,8 @@ import { getAuthToken, verifyToken } from '@/lib/auth';
 // Força renderização dinâmica — esta rota lê headers de autenticação
 export const dynamic = 'force-dynamic';
 
+const VALID_STATUSES = ['iniciado', 'finalizado', 'contactado', 'compareceu', 'encerrado'];
+
 export async function GET(request: Request) {
   try {
     const token = getAuthToken(request);
@@ -19,15 +21,15 @@ export async function GET(request: Request) {
 
     const { userId, papel, municipalityId } = payload;
 
-    if (!municipalityId) {
+    if (!municipalityId && papel !== 'superadmin') {
       return NextResponse.json({ error: 'Usuário administrador sem município vinculado.' }, { status: 403 });
     }
 
     // Fetch sessions with results for this municipality
     const sessions = await prisma.responseSession.findMany({
       where: {
-        municipalityId,
-        status: 'finalizado', // Only finished self-exams
+        ...(municipalityId ? { municipalityId } : {}),
+        status: { in: ['finalizado', 'contactado', 'compareceu', 'encerrado'] },
       },
       include: {
         result: true,
@@ -36,39 +38,31 @@ export async function GET(request: Request) {
       orderBy: {
         createdAt: 'desc',
       },
+      take: 500, // Limite para evitar exaustão de memória
     });
 
-    // Handle security: masking nominal data for 'ti' role
-    const isNominalAllowed = papel === 'saude' || papel === 'gestor';
+    // LGPD Security: Mascaramento de dados nominais para perfis sem necessidade clínica ('ti')
+    const isNominalAllowed = papel === 'saude' || papel === 'gestor' || papel === 'superadmin';
 
     const sanitizedSessions = sessions.map(session => {
       let nome = session.nome;
       let whatsapp = session.whatsapp;
 
       if (!isNominalAllowed) {
-        nome = 'Paciente ' + session.id.substring(0, 4) + ' (Oculto - TI)';
+        nome = 'Paciente ' + session.id.substring(0, 4) + ' (Oculto - LGPD/TI)';
         whatsapp = '(99) 9****-****';
       }
 
-      // Parse array fields which are saved as JSON strings
       let alertas: string[] = [];
       let regrasAplicadas: string[] = [];
 
       try {
-        if (session.result?.alertas) {
-          alertas = JSON.parse(session.result.alertas);
-        }
-      } catch (e) {
-        console.error('Erro ao ler alertas:', e);
-      }
+        if (session.result?.alertas) alertas = JSON.parse(session.result.alertas);
+      } catch {}
 
       try {
-        if (session.result?.regrasAplicadas) {
-          regrasAplicadas = JSON.parse(session.result.regrasAplicadas);
-        }
-      } catch (e) {
-        console.error('Erro ao ler regras:', e);
-      }
+        if (session.result?.regrasAplicadas) regrasAplicadas = JSON.parse(session.result.regrasAplicadas);
+      } catch {}
 
       return {
         id: session.id,
@@ -77,7 +71,7 @@ export async function GET(request: Request) {
         bairro: session.bairro,
         pontoReferencia: session.pontoReferencia,
         createdAt: session.createdAt,
-        statusAcompanhamento: session.status, // We use session.status to store 'iniciado', 'finalizado', 'contactado', 'compareceu', 'encerrado'
+        statusAcompanhamento: session.status,
         ultimaTela: session.ultimaTela,
         result: session.result
           ? {
@@ -91,7 +85,7 @@ export async function GET(request: Request) {
       };
     });
 
-    // LGPD compliance: audit log nominal access
+    // LGPD compliance: audit log de acesso nominal
     if (isNominalAllowed && sanitizedSessions.length > 0) {
       await prisma.auditLog.create({
         data: {
@@ -104,10 +98,10 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json(sanitizedSessions);
-  } catch (error: any) {
-    console.error('Erro ao obter fila admin:', error);
+  } catch (error) {
+    console.error('[Security Queue GET Error]:', error instanceof Error ? error.message : 'Unknown error');
     return NextResponse.json(
-      { error: 'Erro interno do servidor', details: error.message },
+      { error: 'Erro interno ao consultar fila de triagem.' },
       { status: 500 }
     );
   }
@@ -123,47 +117,65 @@ export async function PATCH(request: Request) {
 
     const payload = verifyToken(token);
     if (!payload) {
-      return NextResponse.json({ error: 'Sessão inválida.' }, { status: 401 });
+      return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
+    }
+
+    // RBAC: Usuários com nível visualizador (1) não podem alterar status
+    if (payload.nivelAcesso && payload.nivelAcesso < 2) {
+      return NextResponse.json({ error: 'Nível de permissão insuficiente para alterar status.' }, { status: 403 });
     }
 
     const { userId, papel, municipalityId } = payload;
-    const body = await request.json();
-    const { sessionId, status } = body; // status can be: finalizado (novo), contactado, compareceu, encerrado
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Payload inválido.' }, { status: 400 });
+    }
+
+    const { sessionId, status } = body;
 
     if (!sessionId || !status) {
       return NextResponse.json({ error: 'Session ID e status são obrigatórios.' }, { status: 400 });
     }
 
-    // Verify session belongs to the admin's municipality
+    if (!VALID_STATUSES.includes(status)) {
+      return NextResponse.json(
+        { error: `Status inválido. Permitidos: ${VALID_STATUSES.join(', ')}` },
+        { status: 400 }
+      );
+    }
+
+    // Verify session belongs to the admin's municipality (BOLA/IDOR)
     const session = await prisma.responseSession.findUnique({
       where: { id: sessionId },
     });
 
-    if (!session || session.municipalityId !== municipalityId) {
-      return NextResponse.json({ error: 'Registro não encontrado ou sem permissão.' }, { status: 404 });
+    if (!session) {
+      return NextResponse.json({ error: 'Registro não encontrado.' }, { status: 404 });
     }
 
-    // Update status
+    if (papel !== 'superadmin' && session.municipalityId !== municipalityId) {
+      return NextResponse.json({ error: 'Acesso negado a este registro.' }, { status: 403 });
+    }
+
     const updated = await prisma.responseSession.update({
       where: { id: sessionId },
       data: { status },
     });
 
-    // Audit Log
     await prisma.auditLog.create({
       data: {
         adminUserId: userId,
-        acao: `Alterou status do caso de ${session.nome || 'anônimo'} para: ${status}`,
+        acao: `Alterou status do caso (${sessionId}) para: ${status}`,
         tabela: 'response_sessions',
         registroId: sessionId,
       },
     });
 
     return NextResponse.json({ success: true, status: updated.status });
-  } catch (error: any) {
-    console.error('Erro ao atualizar status:', error);
+  } catch (error) {
+    console.error('[Security Queue PATCH Error]:', error instanceof Error ? error.message : 'Unknown error');
     return NextResponse.json(
-      { error: 'Erro interno do servidor', details: error.message },
+      { error: 'Erro interno ao atualizar status.' },
       { status: 500 }
     );
   }

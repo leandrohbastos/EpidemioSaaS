@@ -110,17 +110,17 @@ async function main() {
 
   console.log('Origens de QR Code criadas.');
 
-  // 6. Criar Usuários Administradores Iniciais
-  const salt = await bcrypt.genSalt(10);
-  const superAdminPasswordHash = await bcrypt.hash('Admin@123', salt);
-  const gestorPasswordHash = await bcrypt.hash('Gestor@123', salt);
+  // 6. Criar Usuários Administradores Iniciais com Senhas Seguras
+  const initialPassword = process.env.INITIAL_ADMIN_PASSWORD || (await import('crypto')).randomBytes(8).toString('hex') + '@A1';
+  const salt = await bcrypt.genSalt(12);
+  const passwordHash = await bcrypt.hash(initialPassword, salt);
 
   await prisma.adminUser.createMany({
     data: [
       {
         nome: 'Super Administrador',
         email: 'superadmin@epidemiosaas.com.br',
-        passwordHash: superAdminPasswordHash,
+        passwordHash: passwordHash,
         papel: 'superadmin',
         nivelAcesso: 3,
         municipalityId: null,
@@ -128,7 +128,7 @@ async function main() {
       {
         nome: 'Gestor Municipal Arari',
         email: 'gestor@arari.ma.gov.br',
-        passwordHash: gestorPasswordHash,
+        passwordHash: passwordHash,
         papel: 'gestor',
         nivelAcesso: 3,
         municipalityId: arari.id,
@@ -136,9 +136,11 @@ async function main() {
     ],
   });
 
-  console.log('Usuários administradores criados com sucesso:');
-  console.log('  - SuperAdmin: superadmin@epidemiosaas.com.br / Admin@123');
-  console.log('  - Gestor Arari: gestor@arari.ma.gov.br / Gestor@123');
+  console.log('✅ Usuários administradores criados com sucesso:');
+  console.log('  - SuperAdmin: superadmin@epidemiosaas.com.br');
+  console.log('  - Gestor Arari: gestor@arari.ma.gov.br');
+  console.log('  - Senha Inicial Gerada:', initialPassword);
+  console.log('  ⚠️ AVISO DE SEGURANÇA: Altere esta senha imediatamente após o primeiro login!');
 
   console.log('Seed do banco de dados concluído com sucesso!');
 }

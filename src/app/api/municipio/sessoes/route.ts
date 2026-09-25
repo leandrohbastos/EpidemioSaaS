@@ -14,6 +14,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Sessão inválida ou sem vínculo com município.' }, { status: 401 });
     }
 
+    const isNominalAllowed = payload.papel === 'saude' || payload.papel === 'gestor' || payload.papel === 'superadmin';
+
     const sessions = await prisma.responseSession.findMany({
       where: {
         municipalityId: payload.municipalityId
@@ -27,9 +29,15 @@ export async function GET(request: Request) {
       take: 1000 // Limite para não sobrecarregar
     });
 
-    return NextResponse.json(sessions);
-  } catch (error: any) {
-    console.error('Erro ao listar sessoes do municipio:', error);
-    return NextResponse.json({ error: 'Erro interno', details: error.message }, { status: 500 });
+    const sanitized = sessions.map(s => ({
+      ...s,
+      nome: isNominalAllowed ? s.nome : 'Oculto (LGPD)',
+      whatsapp: isNominalAllowed ? s.whatsapp : '(99) 9****-****',
+    }));
+
+    return NextResponse.json(sanitized);
+  } catch (error) {
+    console.error('[Security Sessoes GET Error]:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ error: 'Erro interno ao consultar sessões.' }, { status: 500 });
   }
 }

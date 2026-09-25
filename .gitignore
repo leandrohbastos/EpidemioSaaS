@@ -1,21 +1,47 @@
+# ============================================================
+# EpidemioSaaS - .gitignore Robusto para Produção
+# Impede vazamento de segredos, dependências e dados locais
+# ============================================================
+
 # Dependências
 /node_modules
 /.pnp
 .pnp.js
+.yarn/cache
+.yarn/unplugged
+.yarn/build-state.yml
+.yarn/install-state.gz
 
-# Build e compilação Next.js
+# Build e compilação Next.js / TypeScript
 /.next/
 /out/
 /build
 dist
 *.tsbuildinfo
 tsconfig.tsbuildinfo
+next-env.d.ts
 
-# Variáveis de ambiente sensíveis (NUNCA COMMITAR)
+# ============================================================
+# Variáveis de ambiente sensíveis (NUNCA COMMITAR SEGREDO REAL)
+# ============================================================
 .env
-.env*.local
-.env.production
+.env*
+!.env.example
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
 .env.staging
+.env.production
+
+# Certificados criptográficos, chaves privadas e tokens
+*.pem
+*.key
+*.cert
+*.crt
+*.pfx
+*.p12
+*.pub
 
 # Arquivos de log e depuração
 npm-debug.log*
@@ -23,13 +49,30 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 *.log
+logs/
 
-# Arquivos do sistema operacional
+# Dumps e arquivos de banco de dados
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sql
+*.dump
+*.tar
+*.bak
+prisma/seed.js
+
+# Arquivos temporários do Sistema Operacional
 .DS_Store
-*.pem
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
 Thumbs.db
+[Dd]esktop.ini
 
-# Configurações de IDEs locais
+# Configurações de IDEs e editores locais
 .idea/
 .vscode/
 *.suo
@@ -37,16 +80,14 @@ Thumbs.db
 *.njsproj
 *.sln
 *.sw?
+*.sublime-project
+*.sublime-workspace
 
-# Scripts e arquivos temporários de desenvolvimento local
+# Scripts temporários de desenvolvimento local
 temp.json
 patch.py
 update_config.js
 update_page.js
 test_parse.js
 check_db.js
-
-# Banco de dados local SQLite
-*.db
-*.db-journal
-*.sqlite
+scratch/
