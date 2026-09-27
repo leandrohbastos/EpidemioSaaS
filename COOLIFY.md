@@ -18,17 +18,19 @@ Para facilitar a vida e não precisar de configurações extras no Coolify, a im
 
 ### Como usar no Coolify:
 1. No seu recurso no Coolify, mantenha o **Build Pack** como **Dockerfile**.
-2. Na aba **Environment Variables**, você só precisa de:
+2. No campo **Domains** (FQDN) do recurso, informe **obrigatoriamente o subdomínio completo**:
+   - Exemplo: `https://epidemiosaas.seudominio.com`
+   - ⚠️ **ATENÇÃO CRÍTICA**: Nunca deixe o campo de domínio vazio, nunca use curingas como `*` ou apenas o domínio raiz se você tiver outros subdomínios, e nunca use apenas `/`. No Coolify/Traefik, um domínio mal formatado ou ausente gera uma regra padrão `PathPrefix('/')`, que sequestra todo o tráfego HTTP/HTTPS de todos os outros containers do servidor.
+3. No campo **Port**, coloque apenas `3000`.
+4. Na aba **Environment Variables**, configure:
    ```env
    JWT_SECRET="epidemiosaas-super-secret-jwt-producao-2026"
    NEXT_PUBLIC_API_URL="https://epidemiosaas.clickupbot.com"
-   COOLIFY="true"
-   DISABLE_PORT_ROUTING="true"
    PORT=3000
    NODE_ENV="production"
    ```
    *(Não é necessário informar `DATABASE_URL`, o sistema usa o Postgres embutido automaticamente!)*
-3. Clique em **Redeploy**.
+5. Clique em **Redeploy**.
 
 ---
 

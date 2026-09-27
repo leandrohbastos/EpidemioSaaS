@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 
 /**
  * Middleware de Segurança e Roteamento
- * Injeta cabeçalhos defensivos HTTP e valida tokens em rotas administrativas protegidas.
+ * Injeta cabeçalhos defensivos HTTP, anti-cache de proxy e valida rotas.
  */
 export function middleware(request: NextRequest) {
   const response = NextResponse.next();
@@ -17,6 +17,13 @@ export function middleware(request: NextRequest) {
   if (process.env.NODE_ENV === 'production') {
     response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
   }
+
+  // Cabeçalhos que impedem terminantemente Nginx/Traefik/Cloudflare de congelarem páginas em proxy_cache
+  response.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
+  response.headers.set('Pragma', 'no-cache');
+  response.headers.set('Expires', '0');
+  response.headers.set('Surrogate-Control', 'no-store');
+  response.headers.set('X-App-Service', 'epidemiosaas');
 
   return response;
 }

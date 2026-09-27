@@ -25,23 +25,21 @@ services:
       timeout: 5s
       retries: 5
 
-  app:
+  epidemiosaas-web:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: epidemiosaas-app
+    container_name: epidemiosaas-web
     restart: unless-stopped
     depends_on:
       epidemiosaas-db:
         condition: service_healthy
-    ports:
-      - "${PORT:-3000}:3000"
+    expose:
+      - "3000"
     environment:
       - DATABASE_URL=${DATABASE_URL:?Variavel DATABASE_URL obrigatoria}
       - NODE_ENV=production
       - PORT=3000
-      - COOLIFY=${COOLIFY:-true}
-      - DISABLE_PORT_ROUTING=${DISABLE_PORT_ROUTING:-true}
       - JWT_SECRET=${JWT_SECRET:?Variavel JWT_SECRET obrigatoria}
       - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:?Variavel NEXT_PUBLIC_API_URL obrigatoria}
       - WHATSAPP_ENABLED=${WHATSAPP_ENABLED:-false}
