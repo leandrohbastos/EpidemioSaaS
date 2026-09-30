@@ -96,7 +96,7 @@ export default function AdminPage() {
   const [editingMuniId, setEditingMuniId] = useState<string | null>(null);
   const [showUserModal, setShowUserModal] = useState(false);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
-  
+
   // Modelos de Fluxos (Templates)
   const [showTemplateModal, setShowTemplateModal] = useState(false);
   const [selectedMuniForTemplate, setSelectedMuniForTemplate] = useState<Municipality | null>(null);
@@ -293,7 +293,7 @@ export default function AdminPage() {
       // Remova senha vazia no edit para não subscrever
       const payload = isEditing && !userForm.password ? { ...userForm } : { ...userForm };
       if (isEditing && !payload.password) delete (payload as any).password;
-      
+
       const res = await fetch('/api/admin/usuarios', {
         method: isEditing ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -862,7 +862,7 @@ export default function AdminPage() {
                           <input
                             type="checkbox"
                             checked={isSelected}
-                            onChange={() => {}}
+                            onChange={() => { }}
                             style={{ cursor: 'pointer' }}
                           />
                         </div>

@@ -165,6 +165,14 @@ export default function Home() {
 
       const fetchForm = async () => {
         try {
+          const searchParams = new URLSearchParams(window.location.search);
+          const fluxoParam = (searchParams.get('f') || searchParams.get('modo') || '').toLowerCase();
+          if (['aprender', 'educativo', 'quiz', 'hub'].includes(fluxoParam)) {
+            setCurrentScreen('HUB');
+          } else if (['autoexame', 'triagem', 'exame'].includes(fluxoParam)) {
+            setCurrentScreen('PRIVACY');
+          }
+
           const res = await fetch(`/api/form?slug=${pathParts[0] || 'arari'}${wsSlug ? '&workspace=' + wsSlug : ''}&t=${Date.now()}`, { cache: 'no-store' });
           if (res.ok) {
             const data = await res.json();
@@ -255,7 +263,7 @@ export default function Home() {
     if (currentScreen === 'PRIVACY' && !consentiu) return;
     
     if (currentScreen === 'PROFILE') {
-       if (responses['PERFIL_001'] === 'aprender') {
+       if (responses['PERFIL_001'] === 'aprender' || responses['PERFIL_001'] === 'curiosidade') {
          navigateTo('HUB');
          return;
        }
@@ -675,8 +683,9 @@ export default function Home() {
       {!isFullscreen && (
         <header className="app-header">
           {showBack ? (
-            <button className="back-btn" onClick={navigateBack} aria-label="Voltar">
-              ←
+            <button className="back-btn" onClick={navigateBack} aria-label="Voltar para a tela anterior">
+              <span className="back-btn-arrow">←</span>
+              <span className="back-btn-label">Voltar</span>
             </button>
           ) : (
             <div className="back-btn-placeholder" />
@@ -684,9 +693,9 @@ export default function Home() {
           <div className="app-header-center">
             <a href="#" className="app-logo">
               {formConfig?.municipality?.logoUrl ? (
-                <img src={formConfig.municipality.logoUrl} alt={municipalityName} style={{ height: 32, objectFit: 'contain' }} />
+                <img src={formConfig.municipality.logoUrl} alt={municipalityName} style={{ height: 36, objectFit: 'contain' }} />
               ) : (
-                <LogoIcon size={32} />
+                <LogoIcon size={36} />
               )}
               <span className="app-logo-text">DES-MANCHAR</span>
             </a>
@@ -707,35 +716,82 @@ export default function Home() {
         {currentScreen === 'WELCOME' && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minHeight: '100vh', padding: '0 20px', paddingBottom: 120 }}>
             {/* Logo topo */}
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: 40, marginBottom: 24 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: 36, marginBottom: 20 }}>
               {formConfig?.municipality?.logoUrl ? (
-                <img src={formConfig.municipality.logoUrl} alt={municipalityName} style={{ height: 52, objectFit: 'contain' }} />
+                <img src={formConfig.municipality.logoUrl} alt={municipalityName} style={{ height: 56, objectFit: 'contain' }} />
               ) : (
-                <LogoIcon size={52} />
+                <LogoIcon size={56} />
               )}
-              <span className="app-logo-text" style={{ fontSize: 16, marginTop: 6 }}>DES-MANCHAR</span>
+              <span className="app-logo-text" style={{ fontSize: 17, marginTop: 8, letterSpacing: 2 }}>DES-MANCHAR</span>
             </div>
 
-            <div className="welcome-hero">
+            <div className="welcome-hero" style={{ padding: '0 0 20px' }}>
               <WelcomeIllustration />
-              <div className="welcome-badge">⏱️ Leva 3 a 5 minutos</div>
-              <h1 className="welcome-title">Bem-vindo(a) ao<br />Des-Manchar!</h1>
-              <p className="welcome-subtitle">
-                Autoexame guiado para orientação sobre hanseníase. Informação simples, gratuita e confiável.
+              <h1 className="welcome-title" style={{ fontSize: 32, marginBottom: 12 }}>
+                Bem-vindo(a) ao<br />Des-Manchar!
+              </h1>
+              <p className="welcome-subtitle" style={{ fontSize: 17, lineHeight: 1.6, maxWidth: 440 }}>
+                Orientação em saúde simples, gratuita e confiável. Escolha como deseja continuar abaixo:
               </p>
             </div>
 
-            <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 }}>
-              <button className="btn btn-primary" onClick={() => navigateTo('PRIVACY')}>
-                Começar autoexame
-              </button>
-              <button className="btn btn-secondary" onClick={() => navigateTo('HUB')}>
-                Só quero aprender
-              </button>
+            {/* Ações Separadas e Evidentes: Autoexame vs Quero Aprender */}
+            <div className="welcome-cards-container">
+              {/* Card 1: Fazer Autoexame */}
+              <div className="welcome-action-card autoexame" onClick={() => navigateTo('PRIVACY')}>
+                <div className="welcome-card-header">
+                  <span className="welcome-card-icon">🩺</span>
+                  <div>
+                    <h2 className="welcome-card-title">1. Fazer Autoexame Guiado</h2>
+                  </div>
+                </div>
+                <div className="welcome-card-badge green">
+                  ⏱️ 3 a 5 minutos · Orientação Clínica
+                </div>
+                <p className="welcome-card-desc">
+                  Avalie manchas na pele, dormências ou perda de sensibilidade. No final, indicamos o posto de saúde mais próximo de você.
+                </p>
+                <button type="button" className="welcome-card-btn primary">
+                  Começar Autoexame →
+                </button>
+              </div>
+
+              {/* Card 2: Quero Aprender */}
+              <div className="welcome-action-card aprender" onClick={() => navigateTo('HUB')}>
+                <div className="welcome-card-header">
+                  <span className="welcome-card-icon">📚</span>
+                  <div>
+                    <h2 className="welcome-card-title">2. Só Quero Aprender</h2>
+                  </div>
+                </div>
+                <div className="welcome-card-badge blue">
+                  💡 Informativo · Mitos e Cuidados
+                </div>
+                <p className="welcome-card-desc">
+                  Tire dúvidas sobre a doença, como se pega, tratamento gratuito no SUS, assista vídeos explicativos e participe do quiz educativo.
+                </p>
+                <button type="button" className="welcome-card-btn secondary">
+                  Acessar Espaço Educativo →
+                </button>
+              </div>
             </div>
 
-            <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 20, textAlign: 'center', lineHeight: 1.5 }}>
-              Município: <strong>{municipalityName}</strong> · Orientação, não diagnóstico
+            {/* Links Diretos Úteis */}
+            <div style={{ marginTop: 24, padding: '12px 16px', background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: 12, width: '100%', textAlign: 'center' }}>
+              <p style={{ fontSize: 13, color: '#4B5563', fontWeight: 600, marginBottom: 6 }}>Links Diretos para Compartilhar:</p>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
+                <a href={`/${slug}?f=autoexame`} style={{ fontSize: 13, color: 'var(--primary)', fontWeight: 700, textDecoration: 'none' }}>
+                  🩺 Link do Autoexame
+                </a>
+                <span style={{ color: '#D1D5DB' }}>•</span>
+                <a href={`/${slug}?f=aprender`} style={{ fontSize: 13, color: '#2563EB', fontWeight: 700, textDecoration: 'none' }}>
+                  📚 Link do Espaço Educativo
+                </a>
+              </div>
+            </div>
+
+            <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 20, textAlign: 'center', lineHeight: 1.5 }}>
+              Município de <strong>{municipalityName}</strong> · Ferramenta preventiva do SUS
             </p>
           </div>
         )}
@@ -771,9 +827,23 @@ export default function Home() {
             </div>
 
             <div className="btn-area">
-              <button className="btn btn-primary" onClick={() => navigateTo('PROFILE')}>
-                Entendi, continuar
-              </button>
+              <div className="btn-nav-row">
+                <button 
+                  type="button" 
+                  className="btn-secondary-back" 
+                  onClick={navigateBack}
+                  aria-label="Voltar para a tela anterior"
+                >
+                  ← Voltar
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-primary btn-nav-next" 
+                  onClick={() => navigateTo('PROFILE')}
+                >
+                  Entendi, continuar →
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -785,20 +855,29 @@ export default function Home() {
           const currentScreenConfig = formConfig.screens?.find((s: any) => s.id === currentScreen);
           if (!currentScreenConfig || currentScreenConfig.type !== 'question') return null;
 
+          const isProfileScreen = currentScreen === 'PROFILE';
+          const isCuriositySelected = responses['PERFIL_001'] === 'curiosidade' || responses['PERFIL_001'] === 'aprender';
+
           return (
-            <div>
-              <h1 className="screen-title">{currentScreenConfig.title}</h1>
+            <div style={{ paddingBottom: 20 }}>
+              <h1 className="screen-title" style={{ fontSize: 28, lineHeight: 1.3, marginBottom: 8, color: '#111827' }}>
+                {currentScreenConfig.title}
+              </h1>
 
               {currentScreenConfig.fields?.map((fieldId: string) => {
                 const fieldDef = formConfig.fields?.find((f: any) => f.id === fieldId);
                 if (!fieldDef) return null;
 
+                const isMulti = fieldDef.type === 'multiple_choice';
+
                 return (
-                  <div key={fieldDef.id} style={{ marginBottom: 24 }}>
-                    <p className="screen-subtitle" style={{ fontSize: 16, color: 'var(--text-main)', marginBottom: 12 }}>{fieldDef.text}</p>
-                    <div className={fieldDef.type === 'multiple_choice' ? 'options-grid' : 'options-list'}>
+                  <div key={fieldDef.id} style={{ marginBottom: 28 }}>
+                    <p className="screen-subtitle" style={{ fontSize: 18, color: '#374151', marginBottom: 16, lineHeight: 1.45, fontWeight: 600 }}>
+                      {fieldDef.text}
+                    </p>
+
+                    <div className={isMulti ? 'options-grid' : 'options-list'}>
                       {fieldDef.options?.map((opt: any) => {
-                        const isMulti = fieldDef.type === 'multiple_choice';
                         const isSelected = isMulti 
                           ? (responses[fieldDef.id] || []).includes(opt.value)
                           : responses[fieldDef.id] === opt.value;
@@ -821,20 +900,66 @@ export default function Home() {
                                 setResponses((prev: any) => ({ ...prev, [fieldDef.id]: opt.value }));
                               }
                             }}
+                            role="button"
+                            tabIndex={0}
+                            aria-pressed={isSelected}
                           >
-                            <span style={{ fontSize: 15, flex: 1, fontWeight: isSelected ? 600 : 500 }}>{opt.label}</span>
+                            {/* Indicador de marcação visual para baixa visão / idosos */}
+                            {isMulti ? (
+                              <span className="check-box" aria-hidden="true">
+                                {isSelected ? '✓' : ''}
+                              </span>
+                            ) : (
+                              <span className="radio-circle" aria-hidden="true" />
+                            )}
+                            
+                            <span className="option-text">
+                              {opt.label}
+                            </span>
                           </div>
                         );
                       })}
                     </div>
+
+                    {/* Feedback amigável caso selecione aprender/curiosidade */}
+                    {isProfileScreen && isCuriositySelected && (
+                      <div style={{ marginTop: 14, padding: '16px 18px', background: '#EFF6FF', border: '2px solid #3B82F6', borderRadius: 16, display: 'flex', gap: 12, alignItems: 'center' }}>
+                        <span style={{ fontSize: 28, flexShrink: 0 }}>💡</span>
+                        <div>
+                          <strong style={{ fontSize: 16, color: '#1E40AF', display: 'block' }}>
+                            Ótima escolha!
+                          </strong>
+                          <span style={{ fontSize: 15, color: '#1E3A8A', lineHeight: 1.4 }}>
+                            Você não precisará responder perguntas médicas. Vamos te levar direto aos vídeos, mitos e cuidados no <strong>Espaço Educativo</strong>.
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
 
               <div className="btn-area">
-                <button className="btn btn-primary" onClick={() => navigateToNextDynamic()}>
-                  Próximo →
-                </button>
+                <div className="btn-nav-row">
+                  <button 
+                    type="button" 
+                    className="btn-secondary-back" 
+                    onClick={navigateBack}
+                    aria-label="Voltar para a etapa anterior"
+                  >
+                    ← Voltar
+                  </button>
+                  <button 
+                    type="button" 
+                    className="btn btn-primary btn-nav-next" 
+                    onClick={() => navigateToNextDynamic()}
+                  >
+                    {isProfileScreen && isCuriositySelected 
+                      ? 'Acessar Espaço Educativo →' 
+                      : 'Próximo →'
+                    }
+                  </button>
+                </div>
               </div>
             </div>
           );
@@ -843,13 +968,29 @@ export default function Home() {
         {/* ---- T015: Prévia ---- */}
         {currentScreen === 'PREVIEW' && (
           <div>
-            <h1 className="screen-title">Tudo certo até aqui?</h1>
-            <p className="screen-subtitle">Revise suas informações antes de prosseguir para o cadastro.</p>
+            <h1 className="screen-title" style={{ fontSize: 28 }}>Tudo certo até aqui?</h1>
+            <p className="screen-subtitle" style={{ fontSize: 18, color: '#374151' }}>
+              Revise suas informações antes de prosseguir para o cadastro.
+            </p>
             
             <div className="btn-area" style={{ marginTop: 40 }}>
-              <button className="btn btn-primary" onClick={() => navigateTo('REGISTRATION')}>
-                Sim, avançar →
-              </button>
+              <div className="btn-nav-row">
+                <button 
+                  type="button" 
+                  className="btn-secondary-back" 
+                  onClick={navigateBack}
+                  aria-label="Voltar para a tela anterior"
+                >
+                  ← Voltar
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-primary btn-nav-next" 
+                  onClick={() => navigateTo('REGISTRATION')}
+                >
+                  Sim, avançar →
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -900,9 +1041,23 @@ export default function Home() {
             </div>
 
             <div className="btn-area">
-              <button className="btn btn-primary" onClick={() => navigateTo('CONSENT')}>
-                Próximo →
-              </button>
+              <div className="btn-nav-row">
+                <button 
+                  type="button" 
+                  className="btn-secondary-back" 
+                  onClick={navigateBack}
+                  aria-label="Voltar para a tela anterior"
+                >
+                  ← Voltar
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-primary btn-nav-next" 
+                  onClick={() => navigateTo('CONSENT')}
+                >
+                  Próximo →
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -910,20 +1065,36 @@ export default function Home() {
         {/* ---- T017: Consentimento Final ---- */}
         {currentScreen === 'CONSENT' && (
           <div>
-            <h1 className="screen-title">Termo de Privacidade</h1>
-            <p className="screen-subtitle">Por favor, leia atentamente antes de gerar sua orientação.</p>
+            <h1 className="screen-title" style={{ fontSize: 28 }}>Termo de Privacidade</h1>
+            <p className="screen-subtitle" style={{ fontSize: 18, color: '#374151' }}>
+              Por favor, leia atentamente antes de gerar sua orientação.
+            </p>
 
-            <div style={{ background: '#F3F4F6', padding: 20, borderRadius: 12, fontSize: 14, color: 'var(--text-main)', lineHeight: 1.6, marginBottom: 24 }}>
-              {formConfig?.privacyAndConsent?.mainText || 'Suas respostas serão usadas para mostrar uma orientação...'}
+            <div style={{ background: '#F9FAFB', border: '1.5px solid #E5E7EB', padding: 20, borderRadius: 16, fontSize: 16, color: '#1F2937', lineHeight: 1.6, marginBottom: 24 }}>
+              {formConfig?.privacyAndConsent?.mainText || 'Suas respostas serão usadas para mostrar uma orientação clínica preventiva e identificar o serviço de saúde mais próximo.'}
             </div>
 
             <div className="btn-area">
-              <button className="btn btn-primary" onClick={() => {
-                setConsentiu(true);
-                navigateTo('GEOLOCATION');
-              }}>
-                ✅ {formConfig?.privacyAndConsent?.mainAcceptLabel || 'Aceito e quero ver minha orientação'}
-              </button>
+              <div className="btn-nav-row">
+                <button 
+                  type="button" 
+                  className="btn-secondary-back" 
+                  onClick={navigateBack}
+                  aria-label="Voltar para a tela anterior"
+                >
+                  ← Voltar
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-primary btn-nav-next" 
+                  onClick={() => {
+                    setConsentiu(true);
+                    navigateTo('GEOLOCATION');
+                  }}
+                >
+                  ✅ {formConfig?.privacyAndConsent?.mainAcceptLabel || 'Aceito e quero ver minha orientação'}
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -931,19 +1102,34 @@ export default function Home() {
         {/* ---- T018: Geolocalização ---- */}
         {currentScreen === 'GEOLOCATION' && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-            <div style={{ fontSize: 64, marginBottom: 20 }}>📍</div>
-            <h1 className="screen-title" style={{ textAlign: 'center' }}>Sua localização</h1>
-            <p className="screen-subtitle" style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: 64, marginBottom: 16 }}>📍</div>
+            <h1 className="screen-title" style={{ textAlign: 'center', fontSize: 28 }}>Sua localização</h1>
+            <p className="screen-subtitle" style={{ textAlign: 'center', fontSize: 18, color: '#374151' }}>
               {formConfig?.geolocation?.gpsText || 'Usamos sua localização uma única vez, só para indicar a unidade mais próxima.'}
             </p>
 
             <div className="btn-area" style={{ width: '100%', marginTop: 20 }}>
-              <button className="btn btn-primary" onClick={acquireGPS}>
+              <button className="btn btn-primary" style={{ fontSize: 18, minHeight: 56 }} onClick={acquireGPS}>
                 Permitir GPS (Mais rápido)
               </button>
-              <button className="btn btn-secondary" onClick={() => navigateTo('MANUAL_LOCATION')}>
-                Não quero usar GPS
-              </button>
+              <div className="btn-nav-row" style={{ marginTop: 8 }}>
+                <button 
+                  type="button" 
+                  className="btn-secondary-back" 
+                  onClick={navigateBack}
+                  aria-label="Voltar para a tela anterior"
+                >
+                  ← Voltar
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-secondary btn-nav-next" 
+                  style={{ minHeight: 56, fontSize: 17 }} 
+                  onClick={() => navigateTo('MANUAL_LOCATION')}
+                >
+                  Digitar endereço manualmente
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -951,37 +1137,53 @@ export default function Home() {
         {/* ---- T019: Localização Manual ---- */}
         {currentScreen === 'MANUAL_LOCATION' && (
           <div>
-            <h1 className="screen-title">Localização</h1>
-            <p className="screen-subtitle">Isso ajuda a unidade de saúde a saber de onde vêm os casos.</p>
+            <h1 className="screen-title" style={{ fontSize: 28 }}>Localização</h1>
+            <p className="screen-subtitle" style={{ fontSize: 18, color: '#374151' }}>
+              Isso ajuda a unidade de saúde a saber de onde vêm os casos.
+            </p>
 
             <div className="options-list">
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <label style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-main)' }}>Bairro ou Povoado</label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <label style={{ fontSize: 16, fontWeight: 700, color: '#111827' }}>Bairro ou Povoado</label>
                 <input 
                   type="text" 
                   value={bairro} 
                   onChange={e => setBairro(e.target.value)} 
                   placeholder="Onde você mora?"
-                  style={{ padding: '14px', borderRadius: 12, border: '1px solid var(--border)', fontSize: 16 }}
+                  style={{ padding: '16px', borderRadius: 14, border: '2px solid #D1D5DB', fontSize: 18, color: '#111827' }}
                 />
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 16 }}>
-                <label style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-main)' }}>Ponto de Referência (Opcional)</label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 18 }}>
+                <label style={{ fontSize: 16, fontWeight: 700, color: '#111827' }}>Ponto de Referência (Opcional)</label>
                 <input 
                   type="text" 
                   value={pontoReferencia} 
                   onChange={e => setPontoReferencia(e.target.value)} 
-                  placeholder="Ex: Perto da escola"
-                  style={{ padding: '14px', borderRadius: 12, border: '1px solid var(--border)', fontSize: 16 }}
+                  placeholder="Ex: Perto da escola, igreja ou comércio"
+                  style={{ padding: '16px', borderRadius: 14, border: '2px solid #D1D5DB', fontSize: 18, color: '#111827' }}
                 />
               </div>
             </div>
 
             <div className="btn-area">
-              <button className="btn btn-primary" onClick={() => submitTriage()}>
-                Gerar minha orientação →
-              </button>
+              <div className="btn-nav-row">
+                <button 
+                  type="button" 
+                  className="btn-secondary-back" 
+                  onClick={navigateBack}
+                  aria-label="Voltar para a tela anterior"
+                >
+                  ← Voltar
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-primary btn-nav-next" 
+                  onClick={() => submitTriage()}
+                >
+                  Gerar minha orientação →
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1042,23 +1244,69 @@ export default function Home() {
             HUB EDUCATIVO (Perfil 4: Aprender)
            ============================================================ */}
         {currentScreen === 'HUB' && (
-          <div style={{ minHeight: '100vh', padding: '0 20px', paddingBottom: 100 }}>
-            {/* Logo topo */}
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: 40, marginBottom: 24 }}>
-              <LogoIcon size={48} />
-              <span className="app-logo-text" style={{ fontSize: 14, marginTop: 6 }}>DES-MANCHAR</span>
+          <div style={{ minHeight: '100vh', padding: '0 20px', paddingBottom: 120 }}>
+            {/* Barra superior de navegação no Hub */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 24, marginBottom: 16 }}>
+              <button 
+                type="button" 
+                className="btn-secondary-back" 
+                style={{ minHeight: 46, fontSize: 16, flex: 'none', padding: '10px 18px' }}
+                onClick={() => navigateTo('WELCOME')}
+                aria-label="Voltar para a página inicial"
+              >
+                ← Início
+              </button>
+              <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--primary)', letterSpacing: 1 }}>
+                ESPAÇO EDUCATIVO
+              </span>
             </div>
 
-            <h1 className="screen-title" style={{ textAlign: 'center' }}>Escolha um tema para aprender:</h1>
+            {/* Logo topo */}
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: 20 }}>
+              <LogoIcon size={44} />
+              <span className="app-logo-text" style={{ fontSize: 14, marginTop: 4 }}>DES-MANCHAR</span>
+            </div>
+
+            {/* Card para quem quiser fazer o autoexame */}
+            <div 
+              onClick={() => navigateTo('PRIVACY')}
+              style={{
+                background: 'linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%)',
+                border: '2px solid #10B981',
+                borderRadius: 18,
+                padding: '16px 18px',
+                marginBottom: 24,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 14,
+                boxShadow: '0 2px 8px rgba(16, 185, 129, 0.15)'
+              }}
+            >
+              <span style={{ fontSize: 32 }}>🩺</span>
+              <div style={{ flex: 1 }}>
+                <strong style={{ fontSize: 16, color: '#065F46', display: 'block' }}>
+                  Quer fazer a autoavaliação de pele?
+                </strong>
+                <span style={{ fontSize: 14, color: '#047857' }}>
+                  Responda de 3 a 5 min e veja a UBS mais próxima.
+                </span>
+              </div>
+              <span style={{ fontSize: 20, color: '#065F46', fontWeight: 800 }}>→</span>
+            </div>
+
+            <h1 className="screen-title" style={{ textAlign: 'center', fontSize: 26, marginBottom: 16 }}>
+              Escolha um tema para aprender:
+            </h1>
 
             {[
               { id: 'HUB_WHAT', icon: '📖', label: 'O que é hanseníase' },
-              { id: 'HUB_SIGNS', icon: '🔍', label: 'Sinais' },
-              { id: 'HUB_TRANSMISSION', icon: '👥', label: 'Transmissão' },
-              { id: 'HUB_TREATMENT', icon: '🛡️', label: 'Tratamento' },
+              { id: 'HUB_SIGNS', icon: '🔍', label: 'Sinais e sintomas' },
+              { id: 'HUB_TRANSMISSION', icon: '👥', label: 'Como se pega (Transmissão)' },
+              { id: 'HUB_TREATMENT', icon: '🛡️', label: 'Tratamento e cura no SUS' },
               { id: 'HUB_VIDEOS', icon: '▶️', label: 'Vídeos educativos' },
-              { id: 'HUB_QUIZ', icon: '❓', label: 'Quiz rápido' },
-              { id: 'HUB_CHAT', icon: '💬', label: 'Chatbot' },
+              { id: 'HUB_QUIZ', icon: '❓', label: 'Quiz de conhecimentos' },
+              { id: 'HUB_CHAT', icon: '💬', label: 'Tirar dúvidas (Assistente)' },
               { id: 'HUB_CONTACTS', icon: '👨‍👩‍👧', label: 'Contatos e conviventes' },
             ].map(topic => (
               <div key={topic.id} className="hub-topic-card" onClick={() => navigateTo(topic.id as ScreenId)}>
@@ -1068,9 +1316,14 @@ export default function Home() {
               </div>
             ))}
 
-            <div style={{ marginTop: 16 }}>
-              <button className="btn btn-secondary" style={{ borderRadius: 14 }} onClick={() => navigateTo('WELCOME')}>
-                ← Fazer o autoexame guiado
+            <div style={{ marginTop: 24 }}>
+              <button 
+                type="button" 
+                className="btn btn-secondary-back" 
+                style={{ width: '100%', minHeight: 54, borderRadius: 50 }} 
+                onClick={() => navigateTo('WELCOME')}
+              >
+                ← Voltar para a Tela Inicial
               </button>
             </div>
           </div>
@@ -1079,28 +1332,44 @@ export default function Home() {
         {/* ---- Hub: O que é ---- */}
         {currentScreen === 'HUB_WHAT' && (
           <div>
-            <h1 className="screen-title">O que é Hanseníase?</h1>
+            <h1 className="screen-title" style={{ fontSize: 28 }}>O que é Hanseníase?</h1>
             <div style={{ fontSize: 64, textAlign: 'center', marginBottom: 20 }}>🧬</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div className="privacy-item">
                 <span className="privacy-item-icon">🌿</span>
-                <span className="privacy-item-text">É uma doença que pode afetar a <strong>pele</strong> e os <strong>nervos periféricos</strong>.</span>
+                <span className="privacy-item-text" style={{ fontSize: 16 }}>É uma doença que pode afetar a <strong>pele</strong> e os <strong>nervos periféricos</strong>.</span>
               </div>
               <div className="privacy-item">
                 <span className="privacy-item-icon">💊</span>
-                <span className="privacy-item-text"><strong>Tem cura</strong> e o tratamento é <strong>100% gratuito no SUS</strong>.</span>
+                <span className="privacy-item-text" style={{ fontSize: 16 }}><strong>Tem cura</strong> e o tratamento é <strong>100% gratuito no SUS</strong>.</span>
               </div>
               <div className="privacy-item">
                 <span className="privacy-item-icon">🦠</span>
-                <span className="privacy-item-text">É causada pela bactéria <em>Mycobacterium leprae</em>, de evolução lenta.</span>
+                <span className="privacy-item-text" style={{ fontSize: 16 }}>É causada por uma bactéria e tem evolução lenta.</span>
               </div>
               <div className="privacy-item">
                 <span className="privacy-item-icon">❤️</span>
-                <span className="privacy-item-text">Com diagnóstico precoce e tratamento, a pessoa fica completamente curada sem sequelas.</span>
+                <span className="privacy-item-text" style={{ fontSize: 16 }}>Com diagnóstico precoce e tratamento, a pessoa fica completamente curada sem sequelas.</span>
               </div>
             </div>
             <div className="btn-area">
-              <button className="btn btn-primary" onClick={() => navigateTo('HUB_SIGNS')}>Ver sinais importantes →</button>
+              <div className="btn-nav-row">
+                <button 
+                  type="button" 
+                  className="btn-secondary-back" 
+                  onClick={() => navigateTo('HUB')}
+                  aria-label="Voltar para a lista de temas"
+                >
+                  ← Temas
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-primary btn-nav-next" 
+                  onClick={() => navigateTo('HUB_SIGNS')}
+                >
+                  Ver sinais importantes →
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1108,26 +1377,42 @@ export default function Home() {
         {/* ---- Hub: Sinais ---- */}
         {currentScreen === 'HUB_SIGNS' && (
           <div>
-            <h1 className="screen-title">Fique atento aos principais sinais:</h1>
+            <h1 className="screen-title" style={{ fontSize: 28 }}>Fique atento aos principais sinais:</h1>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               {[
-                { icon: '🌿', title: 'Manchas na pele', desc: 'Esbranquiçadas, avermelhadas ou amarronzadas, com bordas definidas.' },
+                { icon: '🌿', title: 'Manchas na pele', desc: 'Esbranquiçadas, avermelhadas ou amarronzadas, com perda de sensibilidade.' },
                 { icon: '🖐️', title: 'Dormência', desc: 'Perda ou diminuição de sensibilidade ao toque, calor ou dor.' },
-                { icon: '⚡', title: 'Formigamento', desc: 'Sensação de formigamento, choques ou queimação nos nervos.' },
+                { icon: '⚡', title: 'Formigamento', desc: 'Sensação de formigamento, choques ou queimação nos braços e pernas.' },
                 { icon: '💪', title: 'Fraqueza', desc: 'Dificuldade para segurar objetos, fechar a mão ou levantar o pé.' },
-                { icon: '🩹', title: 'Feridas', desc: 'Calos, rachaduras ou feridas que não cicatrizam nos pés/mãos.' },
+                { icon: '🩹', title: 'Feridas', desc: 'Calos, rachaduras ou feridas que não cicatrizam ou não doem nos pés e mãos.' },
               ].map((s, i) => (
                 <div key={i} className="privacy-item">
                   <span className="privacy-item-icon">{s.icon}</span>
                   <div>
-                    <strong style={{ fontSize: 14 }}>{s.title}</strong>
-                    <div className="privacy-item-text" style={{ marginTop: 2 }}>{s.desc}</div>
+                    <strong style={{ fontSize: 17, color: '#111827' }}>{s.title}</strong>
+                    <div className="privacy-item-text" style={{ marginTop: 2, fontSize: 15 }}>{s.desc}</div>
                   </div>
                 </div>
               ))}
             </div>
             <div className="btn-area">
-              <button className="btn btn-primary" onClick={() => navigateTo('HUB_TRANSMISSION')}>Ver como é transmitida →</button>
+              <div className="btn-nav-row">
+                <button 
+                  type="button" 
+                  className="btn-secondary-back" 
+                  onClick={() => navigateTo('HUB')}
+                  aria-label="Voltar para a lista de temas"
+                >
+                  ← Temas
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-primary btn-nav-next" 
+                  onClick={() => navigateTo('HUB_TRANSMISSION')}
+                >
+                  Ver como se pega →
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1135,24 +1420,40 @@ export default function Home() {
         {/* ---- Hub: Transmissão ---- */}
         {currentScreen === 'HUB_TRANSMISSION' && (
           <div>
-            <h1 className="screen-title">Como pode acontecer a transmissão?</h1>
+            <h1 className="screen-title" style={{ fontSize: 28 }}>Como acontece a transmissão?</h1>
             <div style={{ fontSize: 64, textAlign: 'center', marginBottom: 20 }}>👥</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div className="privacy-item">
                 <span className="privacy-item-icon">💨</span>
-                <span className="privacy-item-text">Geralmente por convívio próximo e prolongado com pessoa <strong>sem tratamento</strong>.</span>
+                <span className="privacy-item-text" style={{ fontSize: 16 }}>Geralmente por convívio próximo e prolongado na mesma casa com pessoa <strong>sem tratamento</strong>.</span>
               </div>
               <div className="privacy-item">
                 <span className="privacy-item-icon">🚫</span>
-                <span className="privacy-item-text"><strong>Não pega</strong> por abraço, aperto de mão, talheres ou toque rápido.</span>
+                <span className="privacy-item-text" style={{ fontSize: 16 }}><strong>Não pega</strong> por aperto de mão, abraço, copos, pratos, talheres ou assento de ônibus.</span>
               </div>
               <div className="privacy-item">
                 <span className="privacy-item-icon">✅</span>
-                <span className="privacy-item-text">Após a <strong>1ª dose</strong> do tratamento, a pessoa já não transmite mais a doença.</span>
+                <span className="privacy-item-text" style={{ fontSize: 16 }}>Após a <strong>1ª dose</strong> do tratamento no posto, a pessoa já não transmite mais a doença!</span>
               </div>
             </div>
             <div className="btn-area">
-              <button className="btn btn-primary" onClick={() => navigateTo('HUB_TREATMENT')}>Ver sobre o tratamento →</button>
+              <div className="btn-nav-row">
+                <button 
+                  type="button" 
+                  className="btn-secondary-back" 
+                  onClick={() => navigateTo('HUB')}
+                  aria-label="Voltar para a lista de temas"
+                >
+                  ← Temas
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-primary btn-nav-next" 
+                  onClick={() => navigateTo('HUB_TREATMENT')}
+                >
+                  Ver sobre tratamento →
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1160,24 +1461,40 @@ export default function Home() {
         {/* ---- Hub: Tratamento ---- */}
         {currentScreen === 'HUB_TREATMENT' && (
           <div>
-            <h1 className="screen-title">Tratamento e cura</h1>
+            <h1 className="screen-title" style={{ fontSize: 28 }}>Tratamento e cura</h1>
             <div style={{ fontSize: 64, textAlign: 'center', marginBottom: 20 }}>💊</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div className="privacy-item">
                 <span className="privacy-item-icon">✅</span>
-                <span className="privacy-item-text">O tratamento é gratuito no SUS e a pessoa pode ficar curada.</span>
+                <span className="privacy-item-text" style={{ fontSize: 16 }}>O tratamento é <strong>100% gratuito no SUS</strong> e cura a doença.</span>
               </div>
               <div className="privacy-item">
                 <span className="privacy-item-icon">⏱️</span>
-                <span className="privacy-item-text">Dura de <strong>6 a 12 meses</strong>, com medicação oral (poliquimioterapia).</span>
+                <span className="privacy-item-text" style={{ fontSize: 16 }}>Dura de <strong>6 a 12 meses</strong>, com comprimidos tomados na unidade e em casa.</span>
               </div>
               <div className="privacy-item">
                 <span className="privacy-item-icon">🏥</span>
-                <span className="privacy-item-text">Procure a unidade de saúde se notar manchas com alteração de sensibilidade, dormência, dor em nervos, fraqueza ou feridas.</span>
+                <span className="privacy-item-text" style={{ fontSize: 16 }}>Procure a unidade de saúde da sua cidade para começar o acompanhamento médico e multiprofissional.</span>
               </div>
             </div>
             <div className="btn-area">
-              <button className="btn btn-primary" onClick={() => navigateTo('HUB_QUIZ')}>Testar meu conhecimento →</button>
+              <div className="btn-nav-row">
+                <button 
+                  type="button" 
+                  className="btn-secondary-back" 
+                  onClick={() => navigateTo('HUB')}
+                  aria-label="Voltar para a lista de temas"
+                >
+                  ← Temas
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-primary btn-nav-next" 
+                  onClick={() => navigateTo('HUB_QUIZ')}
+                >
+                  Testar conhecimentos →
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1185,23 +1502,26 @@ export default function Home() {
         {/* ---- Hub: Vídeos Educativos ---- */}
         {currentScreen === 'HUB_VIDEOS' && (
           <div>
-            <h1 className="screen-title">Assista e aprenda mais sobre hanseníase.</h1>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <h1 className="screen-title" style={{ fontSize: 28 }}>Vídeos Educativos</h1>
+            <p className="screen-subtitle" style={{ fontSize: 17, color: '#374151' }}>
+              Assista e aprenda mais sobre cuidados e prevenção.
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               {[
                 { title: 'O que é hanseníase', duration: '2:32' },
-                { title: 'Sinais e sintomas', duration: '2:45' },
-                { title: 'Tratamento e cura', duration: '2:18' },
-                { title: 'Mitos e verdades', duration: '3:10' },
+                { title: 'Sinais e sintomas na pele e nervos', duration: '2:45' },
+                { title: 'Tratamento e cura gratuita no SUS', duration: '2:18' },
+                { title: 'Mitos e verdades explicados', duration: '3:10' },
               ].map((v, i) => (
                 <div key={i} className="next-step-item" style={{ cursor: 'default' }}>
-                  <div className="next-step-icon" style={{ backgroundColor: '#FEE2E2', color: '#DC2626' }}>▶️</div>
+                  <div className="next-step-icon" style={{ backgroundColor: '#FEE2E2', color: '#DC2626', fontSize: 20 }}>▶️</div>
                   <div className="next-step-content">
-                    <div className="next-step-title">{v.title}</div>
-                    <div className="next-step-desc">Duração: {v.duration}</div>
+                    <div className="next-step-title" style={{ fontSize: 16, fontWeight: 700 }}>{v.title}</div>
+                    <div className="next-step-desc" style={{ fontSize: 14 }}>Duração aproximada: {v.duration} min</div>
                   </div>
                   <button
-                    style={{ padding: '6px 12px', borderRadius: 50, background: 'var(--primary)', color: 'white', border: 'none', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-                    onClick={() => alert('Vídeo em breve disponível!')}
+                    style={{ padding: '8px 16px', borderRadius: 50, background: 'var(--primary)', color: 'white', border: 'none', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}
+                    onClick={() => alert('Vídeo em breve disponível com legenda!')}
                   >
                     Assistir
                   </button>
@@ -1209,7 +1529,9 @@ export default function Home() {
               ))}
             </div>
             <div className="btn-area">
-              <button className="btn btn-ghost" onClick={() => navigateTo('HUB')}>← Voltar ao Hub</button>
+              <button className="btn btn-secondary-back" style={{ width: '100%', minHeight: 52 }} onClick={() => navigateTo('HUB')}>
+                ← Voltar para a lista de temas
+              </button>
             </div>
           </div>
         )}
@@ -1217,24 +1539,43 @@ export default function Home() {
         {/* ---- Hub: Contatos ---- */}
         {currentScreen === 'HUB_CONTACTS' && (
           <div>
-            <h1 className="screen-title">Quem mora ou convive com alguém que teve hanseníase também deve ser orientado e avaliado.</h1>
+            <h1 className="screen-title" style={{ fontSize: 28 }}>Contatos e Conviventes</h1>
+            <p className="screen-subtitle" style={{ fontSize: 17, color: '#374151' }}>
+              Quem mora ou convive com alguém que teve hanseníase também deve ser orientado.
+            </p>
             <div style={{ fontSize: 64, textAlign: 'center', marginBottom: 20 }}>👨‍👩‍👧</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div className="privacy-item">
                 <span className="privacy-item-icon">🏠</span>
-                <span className="privacy-item-text">Familiares e pessoas que moram na mesma casa têm prioridade no exame preventivo.</span>
+                <span className="privacy-item-text" style={{ fontSize: 16 }}>Familiares e pessoas que moram na mesma casa têm prioridade no exame preventivo de contato.</span>
               </div>
               <div className="privacy-item">
                 <span className="privacy-item-icon">🏥</span>
-                <span className="privacy-item-text">Procure a UBS e informe que é contato de caso de hanseníase.</span>
+                <span className="privacy-item-text" style={{ fontSize: 16 }}>Vá até a UBS e avise que você convive ou conviveu com alguém em tratamento de hanseníase.</span>
               </div>
               <div className="privacy-item">
                 <span className="privacy-item-icon">✅</span>
-                <span className="privacy-item-text">O exame é gratuito e não dói. Melhor detectar cedo!</span>
+                <span className="privacy-item-text" style={{ fontSize: 16 }}>O exame preventivo é simples, rápido e não dói.</span>
               </div>
             </div>
             <div className="btn-area">
-              <button className="btn btn-primary" onClick={() => navigateTo('PRIVACY')}>Fazer autoexame agora →</button>
+              <div className="btn-nav-row">
+                <button 
+                  type="button" 
+                  className="btn-secondary-back" 
+                  onClick={() => navigateTo('HUB')}
+                  aria-label="Voltar para a lista de temas"
+                >
+                  ← Temas
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-primary btn-nav-next" 
+                  onClick={() => navigateTo('PRIVACY')}
+                >
+                  Fazer Autoexame agora →
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1251,27 +1592,32 @@ export default function Home() {
                 <h2 style={{ fontSize: 24, fontWeight: 800, marginTop: 12 }}>
                   {quizScore} de {quizQuestions.length} acertos!
                 </h2>
-                <p className="screen-subtitle" style={{ marginTop: 8 }}>
-                  {quizScore >= 4 ? 'Parabéns! Você já sabe muito sobre hanseníase.' : 'Continue aprendendo! Conteúdo completo no hub.'}
+                <p className="screen-subtitle" style={{ marginTop: 8, fontSize: 17 }}>
+                  {quizScore >= 4 ? 'Parabéns! Você já sabe muito sobre prevenção da hanseníase.' : 'Continue aprendendo! Veja os outros temas educativos.'}
                 </p>
-                <button className="btn btn-primary" style={{ marginTop: 24, borderRadius: 14 }} onClick={() => { setQuizScore(null); setCurrentQuizQ(0); setQuizAnswers({}); }}>
-                  Tentar novamente
-                </button>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 24 }}>
+                  <button className="btn btn-primary" style={{ borderRadius: 50, minHeight: 54, fontSize: 18 }} onClick={() => { setQuizScore(null); setCurrentQuizQ(0); setQuizAnswers({}); }}>
+                    🔄 Tentar novamente
+                  </button>
+                  <button className="btn btn-secondary-back" style={{ width: '100%', minHeight: 52 }} onClick={() => navigateTo('HUB')}>
+                    ← Voltar aos Temas Educativos
+                  </button>
+                </div>
               </div>
             ) : (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
-                  <span className="section-label">Pergunta {currentQuizQ + 1} de {quizQuestions.length}</span>
-                  <span className="section-label">{Math.round(((currentQuizQ) / quizQuestions.length) * 100)}%</span>
+                  <span className="section-label" style={{ fontSize: 15, fontWeight: 700 }}>Pergunta {currentQuizQ + 1} de {quizQuestions.length}</span>
+                  <span className="section-label" style={{ fontSize: 15, fontWeight: 700 }}>{Math.round(((currentQuizQ) / quizQuestions.length) * 100)}%</span>
                 </div>
 
-                <div style={{ height: 4, background: 'var(--border)', borderRadius: 2, marginBottom: 20 }}>
-                  <div style={{ height: '100%', background: 'var(--primary)', borderRadius: 2, width: `${(currentQuizQ / quizQuestions.length) * 100}%`, transition: 'width 0.3s' }} />
+                <div style={{ height: 6, background: 'var(--border)', borderRadius: 3, marginBottom: 20 }}>
+                  <div style={{ height: '100%', background: 'var(--primary)', borderRadius: 3, width: `${(currentQuizQ / quizQuestions.length) * 100}%`, transition: 'width 0.3s' }} />
                 </div>
 
                 <p className="quiz-question-text">{quizQuestions[currentQuizQ].q}</p>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 20 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 20 }}>
                   {quizQuestions[currentQuizQ].opts.map((opt) => {
                     const answered = quizAnswers[currentQuizQ];
                     let cls = '';
@@ -1284,23 +1630,38 @@ export default function Home() {
                     return (
                       <div key={opt.v} className={`quiz-option ${cls}`} onClick={() => !answered && handleQuizAnswer(opt.v)}>
                         <span className="quiz-badge">{opt.v.toUpperCase()}</span>
-                        <span style={{ flex: 1, fontSize: 15 }}>{opt.l}</span>
+                        <span style={{ flex: 1, fontSize: 17, fontWeight: 600 }}>{opt.l}</span>
                       </div>
                     );
                   })}
                 </div>
 
                 {quizAnswers[currentQuizQ] && (
-                  <div className={`alert-pill ${quizAnswers[currentQuizQ] === quizQuestions[currentQuizQ].correct ? 'info' : 'warning'}`} style={{ marginBottom: 16 }}>
-                    <span>{quizAnswers[currentQuizQ] === quizQuestions[currentQuizQ].correct ? '✅' : '💡'}</span>
-                    <span style={{ fontSize: 13 }}>{quizQuestions[currentQuizQ].explain}</span>
+                  <div className={`alert-pill ${quizAnswers[currentQuizQ] === quizQuestions[currentQuizQ].correct ? 'info' : 'warning'}`} style={{ marginBottom: 20, padding: '14px 16px', borderRadius: 14 }}>
+                    <span style={{ fontSize: 20 }}>{quizAnswers[currentQuizQ] === quizQuestions[currentQuizQ].correct ? '✅' : '💡'}</span>
+                    <span style={{ fontSize: 15, lineHeight: 1.45, fontWeight: 600 }}>{quizQuestions[currentQuizQ].explain}</span>
                   </div>
                 )}
 
                 <div className="btn-area">
-                  <button className="btn btn-primary" disabled={!quizAnswers[currentQuizQ]} onClick={nextQuizQuestion}>
-                    {currentQuizQ < quizQuestions.length - 1 ? 'Próxima →' : 'Ver resultado →'}
-                  </button>
+                  <div className="btn-nav-row">
+                    <button 
+                      type="button" 
+                      className="btn-secondary-back" 
+                      onClick={() => navigateTo('HUB')}
+                      aria-label="Voltar para a lista de temas"
+                    >
+                      ← Temas
+                    </button>
+                    <button 
+                      type="button" 
+                      className="btn btn-primary btn-nav-next" 
+                      disabled={!quizAnswers[currentQuizQ]} 
+                      onClick={nextQuizQuestion}
+                    >
+                      {currentQuizQ < quizQuestions.length - 1 ? 'Próxima →' : 'Ver resultado →'}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -1310,12 +1671,24 @@ export default function Home() {
         {/* ---- Hub: Chatbot ---- */}
         {currentScreen === 'HUB_CHAT' && (
           <div>
-            <h1 className="screen-title">Tire dúvidas</h1>
-            <p className="screen-subtitle">Converse em linguagem simples e acolhedora. 🤖</p>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <button 
+                type="button" 
+                className="btn-secondary-back" 
+                style={{ minHeight: 44, fontSize: 15, padding: '8px 16px', flex: 'none' }}
+                onClick={() => navigateTo('HUB')}
+              >
+                ← Temas
+              </button>
+              <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-muted)' }}>Assistente Virtual</span>
+            </div>
+
+            <h1 className="screen-title" style={{ fontSize: 26 }}>Tire suas dúvidas</h1>
+            <p className="screen-subtitle" style={{ fontSize: 16 }}>Converse em linguagem simples e acolhedora. 🤖</p>
 
             <div className="chat-container">
               {chatMessages.map((msg, i) => (
-                <div key={i} className={`chat-bubble ${msg.sender}`}>
+                <div key={i} className={`chat-bubble ${msg.sender}`} style={{ fontSize: 16, lineHeight: 1.5 }}>
                   {msg.text}
                 </div>
               ))}
@@ -1326,13 +1699,14 @@ export default function Home() {
               <input
                 type="text"
                 className="chat-input"
-                placeholder="Digite sua dúvida..."
+                placeholder="Digite sua dúvida aqui..."
                 value={chatInput}
                 onChange={e => setChatInput(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleChatSend()}
+                style={{ fontSize: 16 }}
               />
-              <button className="chat-send-btn" onClick={handleChatSend} aria-label="Enviar">
-                <Send size={18} />
+              <button className="chat-send-btn" onClick={handleChatSend} aria-label="Enviar mensagem">
+                <Send size={20} />
               </button>
             </div>
           </div>
