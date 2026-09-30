@@ -18,12 +18,12 @@ function cleanupExpired(windowMs: number) {
   if (now - lastCleanup < CLEANUP_INTERVAL_MS) return;
   lastCleanup = now;
 
-  for (const [key, record] of rateLimitStore.entries()) {
+  rateLimitStore.forEach((record, key) => {
     record.timestamps = record.timestamps.filter(ts => now - ts < windowMs);
     if (record.timestamps.length === 0) {
       rateLimitStore.delete(key);
     }
-  }
+  });
 }
 
 export interface RateLimitOptions {
