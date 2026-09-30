@@ -29,7 +29,7 @@ RUN npx prisma generate
 RUN npx esbuild prisma/seed.ts --bundle --platform=node --target=node20 --outfile=prisma/seed.js --external:@prisma/client --external:bcryptjs
 
 # Build Next.js em modo standalone (otimizado para Docker)
-ENV NEXT_TELEMETRY_DISABLED 1
+ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
 # ============================================================

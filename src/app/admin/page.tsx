@@ -103,7 +103,7 @@ export default function AdminPage() {
   const [selectedTemplateKey, setSelectedTemplateKey] = useState<string>('dengue');
   const [templateSending, setTemplateSending] = useState(false);
 
-  const [muniForm, setMuniForm] = useState({
+  const INITIAL_MUNI_FORM = {
     nome: '',
     uf: '',
     slug: '',
@@ -113,7 +113,9 @@ export default function AdminPage() {
     contatoTelefone: '',
     logoUrl: '',
     selectedTemplates: ['hanseniase', 'dengue', 'tuberculose', 'quiz'] as string[],
-  });
+  };
+
+  const [muniForm, setMuniForm] = useState(INITIAL_MUNI_FORM);
 
   const [userForm, setUserForm] = useState({ nome: '', email: '', password: '', papel: 'gestor', nivelAcesso: 3, municipalityId: '' });
 
@@ -237,17 +239,7 @@ export default function AdminPage() {
       if (res.ok) {
         setShowMuniModal(false);
         setEditingMuniId(null);
-        setMuniForm({
-          nome: '',
-          uf: '',
-          slug: '',
-          corPrincipal: '#2E7D5B',
-          corSecundaria: '#D98E6A',
-          contatoEmail: '',
-          contatoTelefone: '',
-          logoUrl: '',
-          selectedTemplates: ['hanseniase', 'dengue', 'tuberculose', 'quiz'],
-        });
+        setMuniForm(INITIAL_MUNI_FORM);
         fetchAll();
       } else {
         const data = await res.json();
@@ -577,7 +569,7 @@ export default function AdminPage() {
               </div>
               <button className="action-btn primary" onClick={() => {
                 setEditingMuniId(null);
-                setMuniForm({ nome: '', uf: '', slug: '', corPrincipal: '#2E7D5B', corSecundaria: '#D98E6A', contatoEmail: '', contatoTelefone: '', logoUrl: '' });
+                setMuniForm(INITIAL_MUNI_FORM);
                 setShowMuniModal(true);
               }}>
                 <Plus size={18} />
