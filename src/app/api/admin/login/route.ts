@@ -178,10 +178,10 @@ export async function POST(request: Request) {
 
     return response;
   } catch (error) {
-    // Log seguro sem vazar detalhes ou credenciais para o cliente
-    console.error('[Security Admin Login Error]:', error instanceof Error ? error.message : 'Unknown error');
+    const errorMsg = error instanceof Error ? error.message : 'Erro interno ao processar autenticação.';
+    console.error('[Security Admin Login Error]:', errorMsg);
     return NextResponse.json(
-      { error: 'Erro interno ao processar autenticação.' },
+      { error: errorMsg },
       { status: 500 }
     );
   }
