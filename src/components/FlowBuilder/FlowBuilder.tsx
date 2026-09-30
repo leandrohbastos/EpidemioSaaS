@@ -25,6 +25,8 @@ import SwitchNode from './nodes/SwitchNode';
 import PropertiesSidebar from './PropertiesSidebar';
 import FieldManagerModal from './FieldManagerModal';
 
+import { defaultFormConfig } from '@/lib/defaultFormConfig';
+
 interface Screen {
   id: string;
   title: string;
@@ -62,15 +64,23 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
   const [isFieldManagerOpen, setIsFieldManagerOpen] = useState(false);
   
   // Keep local fields dictionary
-  const [fieldsDict, setFieldsDict] = useState<any[]>(config.fields || []);
+  const [fieldsDict, setFieldsDict] = useState<any[]>(config.fields || defaultFormConfig.fields || []);
 
   const { screenToFlowPosition, fitView } = useReactFlow();
 
   // Parse config to nodes/edges on mount
   useEffect(() => {
+    // Se o config já tem nós com switches e ramificações salvas
     if (config.nodes && config.edges && config.nodes.length > 0) {
       setNodes(config.nodes);
       setEdges(config.edges);
+      return;
+    }
+
+    // Se defaultFormConfig tiver grafo ramificado já pronto
+    if (defaultFormConfig.nodes && defaultFormConfig.edges && defaultFormConfig.nodes.length > 0) {
+      setNodes(defaultFormConfig.nodes as Node[]);
+      setEdges(defaultFormConfig.edges as Edge[]);
       return;
     }
 
@@ -81,7 +91,6 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     // Map Screens
     if (config.screens) {
       config.screens.forEach((screen, index) => {
-        // Resolve field objects for this screen
         const screenFields = screen.fields 
           ? screen.fields.map(fieldId => fieldsDict.find((f: any) => f.id === fieldId) || { id: fieldId, text: `Campo ${fieldId}` })
           : [];
@@ -98,7 +107,6 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
           }
         });
 
-        // Simple sequential edges for now
         if (index > 0) {
           initialEdges.push({
             id: `e-${config.screens[index-1].id}-${screen.id}`,
@@ -113,7 +121,6 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
       });
     }
 
-    // Map Rules
     if (config.rules) {
       config.rules.forEach((rule, index) => {
         initialNodes.push({
@@ -122,16 +129,6 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
           position: { x: 600, y: 50 + (index * 150) },
           data: { ...rule }
         });
-      });
-    }
-
-    if (initialNodes.length === 0) {
-      // Add a default start node
-      initialNodes.push({
-        id: 'start_screen',
-        type: 'screenNode',
-        position: { x: 250, y: 100 },
-        data: { title: 'Tela Inicial', type: 'info', fields: [], primaryColor }
       });
     }
 
@@ -152,63 +149,102 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     setSelectedNodeId(null);
   }, []);
 
+  const handleDeleteNode = (nodeId: string) => {
+    setNodes((nds) => nds.filter((n) => n.id !== nodeId));
+    setEdges((eds) => eds.filter((e) => e.source !== nodeId && e.target !== nodeId));
+    if (selectedNodeId === nodeId) {
+      setSelectedNodeId(null);
+    }
+  };
+
   const addScreenNode = () => {
-    let position = { x: 250, y: nodes.length * 200 + 50 };
+    let position = { x: 350, y: nodes.length * 150 + 50 };
     if (typeof window !== 'undefined') {
       position = screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
     }
     const newNode: Node = {
-      id: `SCREEN_${Date.now()}`,
+      id: `SCREEN_${Date.now().toString().slice(-6)}`,
       type: 'screenNode',
       position,
-      data: { title: 'Nova Tela', type: 'question', fields: [], primaryColor }
+      data: { 
+        title: 'Nova Tela de Perguntas', 
+        type: 'question', 
+        fields: [
+          {
+            id: `CAMPO_${Date.now().toString().slice(-4)}`,
+            text: 'Qual a sua resposta?',
+            type: 'single_choice',
+            options: [
+              { value: 'opcao_a', label: 'Opção A', weight: 1 },
+              { value: 'opcao_b', label: 'Opção B', weight: 0 }
+            ]
+          }
+        ], 
+        primaryColor 
+      }
     };
     setNodes((nds) => [...nds, newNode]);
     setSelectedNodeId(newNode.id);
   };
 
   const addRuleNode = () => {
-    let position = { x: 600, y: nodes.length * 150 + 50 };
+    let position = { x: 750, y: nodes.length * 120 + 50 };
     if (typeof window !== 'undefined') {
-      position = screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
+      position = screenToFlowPosition({ x: window.innerWidth / 2 + 100, y: window.innerHeight / 2 });
     }
     const newNode: Node = {
-      id: `RULE_${Date.now()}`,
+      id: `RULE_${Date.now().toString().slice(-6)}`,
       type: 'ruleNode',
       position,
-      data: { condition: '', alert: 'Novo Alerta', classification: 'INFORMATIVO', priority: 10 }
+      data: { condition: '', alert: 'Alerta Clínico', classification: 'PRIORIDADE_AVALIACAO', priority: 50 }
     };
     setNodes((nds) => [...nds, newNode]);
     setSelectedNodeId(newNode.id);
   };
 
   const handleAddSwitch = () => {
-    const newId = `SWITCH_${Date.now()}`;
-    const position = screenToFlowPosition({
-      x: window.innerWidth / 2,
-      y: window.innerHeight / 2,
-    });
+    const newId = `SWITCH_${Date.now().toString().slice(-6)}`;
+    let position = { x: 450, y: nodes.length * 140 + 50 };
+    if (typeof window !== 'undefined') {
+      position = screenToFlowPosition({
+        x: window.innerWidth / 2,
+        y: window.innerHeight / 2,
+      });
+    }
     const newNode: Node = {
       id: newId,
       type: 'switchNode',
       position,
       data: {
         fieldId: '',
-        paths: []
+        paths: [
+          { id: `path_${Date.now()}_1`, value: 'sim', label: 'Se Sim' },
+          { id: `path_${Date.now()}_2`, value: 'nao', label: 'Se Não' }
+        ]
       }
     };
-    setNodes((nds) => nds.concat(newNode));
+    setNodes((nds) => [...nds, newNode]);
     setSelectedNodeId(newId);
+  };
+
+  // Carrega o modelo de fluxo oficial ramificado (com switches de Perfil e Sintomas)
+  const handleLoadBranchingTemplate = () => {
+    if (confirm('Deseja aplicar o layout ramificado oficial? Isso organizará as telas em caminhos paralelos separados por perfil e sintomas.')) {
+      if (defaultFormConfig.nodes && defaultFormConfig.edges) {
+        setNodes(defaultFormConfig.nodes as Node[]);
+        setEdges(defaultFormConfig.edges as Edge[]);
+        window.requestAnimationFrame(() => fitView());
+      }
+    }
   };
 
   const onLayout = () => {
     const dagreGraph = new dagre.graphlib.Graph();
     dagreGraph.setDefaultEdgeLabel(() => ({}));
-    dagreGraph.setGraph({ rankdir: 'TB', nodesep: 150, ranksep: 200 });
+    dagreGraph.setGraph({ rankdir: 'TB', nodesep: 140, ranksep: 180 });
 
     nodes.forEach((node) => {
-      // rough dimensions
-      dagreGraph.setNode(node.id, { width: 280, height: 150 });
+      dagreGraph.setNode(node.id, { width: 300, height: 160 });
     });
 
     edges.forEach((edge) => {
@@ -222,8 +258,8 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
       return {
         ...node,
         position: {
-          x: nodeWithPosition.x - 140, // offset center
-          y: nodeWithPosition.y - 75,
+          x: nodeWithPosition.x - 150,
+          y: nodeWithPosition.y - 80,
         },
       };
     });
@@ -299,19 +335,27 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
           <Background color="#ccc" gap={16} />
           <Controls />
           
-          <Panel position="top-left" style={{ background: '#fff', padding: '12px', borderRadius: '8px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)', display: 'flex', gap: '8px' }}>
-            <button onClick={() => setIsFieldManagerOpen(true)} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F3F4F6', border: '1px solid #E5E7EB', borderRadius: '6px', cursor: 'pointer', fontSize: '14px', fontWeight: 500 }}>
+          <Panel position="top-left" style={{ background: '#fff', padding: '10px 14px', borderRadius: '10px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button 
+              onClick={handleLoadBranchingTemplate} 
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', background: 'linear-gradient(135deg, #10B981, #059669)', border: 'none', borderRadius: '6px', color: '#fff', cursor: 'pointer', fontSize: '13px', fontWeight: 700, boxShadow: '0 2px 6px rgba(16, 185, 129, 0.3)' }}
+              title="Carregar ou resetar para a arquitetura de árvore ramificada completa"
+            >
+              <GitBranch size={16} /> 🌿 Ramificar Fluxo (Com Switches)
+            </button>
+            <div style={{ width: '1px', height: '24px', background: '#E5E7EB', margin: '0 4px' }}></div>
+            <button onClick={handleAddSwitch} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#EFF6FF', border: '1.5px solid #93C5FD', borderRadius: '6px', color: '#1E40AF', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}>
+              <GitBranch size={15} color="#2563EB" /> + Ramificação (Switch)
+            </button>
+            <button onClick={addScreenNode} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}>
+              <Layers size={15} color={primaryColor} /> + Tela
+            </button>
+            <button onClick={addRuleNode} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}>
+              <GitBranch size={15} color="#8B5CF6" /> + Regra Clínica
+            </button>
+            <div style={{ width: '1px', height: '24px', background: '#E5E7EB', margin: '0 4px' }}></div>
+            <button onClick={() => setIsFieldManagerOpen(true)} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F3F4F6', border: '1px solid #E5E7EB', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 500 }}>
               <ListPlus size={16} /> Dicionário de Campos
-            </button>
-            <div style={{ width: '1px', background: '#E5E7EB', margin: '0 4px' }}></div>
-            <button onClick={addScreenNode} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F3F4F6', border: '1px solid #E5E7EB', borderRadius: '6px', cursor: 'pointer', fontSize: '14px', fontWeight: 500 }}>
-              <Layers size={16} /> Tela
-            </button>
-            <button onClick={addRuleNode} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F3F4F6', border: '1px solid #E5E7EB', borderRadius: '6px', cursor: 'pointer', fontSize: '14px', fontWeight: 500 }}>
-              <GitBranch size={16} /> Regra Lógica
-            </button>
-            <button onClick={handleAddSwitch} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F3F4F6', border: '1px solid #E5E7EB', borderRadius: '6px', cursor: 'pointer', fontSize: '14px', fontWeight: 500 }}>
-              <GitBranch size={16} /> Condicional
             </button>
           </Panel>
 
@@ -347,9 +391,11 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
         <PropertiesSidebar 
           node={selectedNode} 
           updateNode={updateSelectedNodeData} 
+          onDeleteNode={handleDeleteNode}
           onClose={() => setSelectedNodeId(null)}
           primaryColor={primaryColor}
           globalFields={fieldsDict}
+          onUpdateGlobalFields={setFieldsDict}
         />
       )}
 

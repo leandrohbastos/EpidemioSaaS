@@ -367,5 +367,296 @@ export const defaultFormConfig = {
       classification: null,
       alert: 'SUSPEITA_CLINICA_AVALIAR'
     }
+  ],
+  // Grafo Ramificado com Condicionais (Switches) e Caminhos Paralelos
+  nodes: [
+    {
+      id: 'WELCOME',
+      type: 'screenNode',
+      position: { x: 450, y: 30 },
+      data: { title: 'Boas-vindas', type: 'info', fields: [], primaryColor: '#2A6E4B' }
+    },
+    {
+      id: 'PRIVACY',
+      type: 'screenNode',
+      position: { x: 450, y: 190 },
+      data: { title: 'Privacidade', type: 'consent', fields: [], primaryColor: '#2A6E4B' }
+    },
+    {
+      id: 'PROFILE',
+      type: 'screenNode',
+      position: { x: 450, y: 360 },
+      data: {
+        title: 'Perfil',
+        type: 'question',
+        fields: [{ id: 'PERFIL_001', text: 'Qual opção combina mais com você hoje?' }],
+        primaryColor: '#2A6E4B'
+      }
+    },
+    {
+      id: 'SWITCH_PERFIL',
+      type: 'switchNode',
+      position: { x: 450, y: 550 },
+      data: {
+        fieldId: 'PERFIL_001',
+        paths: [
+          { id: 'path_sintomas', value: 'sinto_sintomas', label: 'Sinto Sintomas' },
+          { id: 'path_contato', value: 'contato', label: 'Contato com Hanseníase' },
+          { id: 'path_expaciente', value: 'ex_paciente', label: 'Ex-paciente / Sequelas' },
+          { id: 'path_curiosidade', value: 'curiosidade', label: 'Curiosidade / Aprender' }
+        ]
+      }
+    },
+    {
+      id: 'SIGNS',
+      type: 'screenNode',
+      position: { x: 200, y: 740 },
+      data: {
+        title: 'Sinais',
+        type: 'question',
+        fields: [{ id: 'SINAIS_001', text: 'O que você percebeu?' }],
+        primaryColor: '#2A6E4B'
+      }
+    },
+    {
+      id: 'CONTACT',
+      type: 'screenNode',
+      position: { x: 650, y: 740 },
+      data: {
+        title: 'Contato Próximo',
+        type: 'question',
+        fields: [{ id: 'CONTATO_001', text: 'Mora ou tem contato próximo com alguém em tratamento?' }],
+        primaryColor: '#2A6E4B'
+      }
+    },
+    {
+      id: 'EX_PATIENT',
+      type: 'screenNode',
+      position: { x: 1000, y: 740 },
+      data: {
+        title: 'Histórico',
+        type: 'question',
+        fields: [{ id: 'EX_SEQUELAS', text: 'Tem alguma sequela deixada pela doença?' }],
+        primaryColor: '#2A6E4B'
+      }
+    },
+    {
+      id: 'SWITCH_SINAIS',
+      type: 'switchNode',
+      position: { x: 200, y: 940 },
+      data: {
+        fieldId: 'SINAIS_001',
+        paths: [
+          { id: 'path_manchas', value: 'manchas', label: 'Manchas na pele' },
+          { id: 'path_dormencia', value: 'dormencia', label: 'Dormência' },
+          { id: 'path_neuro', value: 'formigamento_dor', label: 'Dor / Formigamento' },
+          { id: 'path_fraqueza', value: 'fraqueza', label: 'Fraqueza mãos/pés' },
+          { id: 'path_feridas', value: 'feridas', label: 'Feridas' },
+          { id: 'path_face', value: 'sinais_face', label: 'Sinais no rosto' }
+        ]
+      }
+    },
+    // Ramificações de Sintomas
+    {
+      id: 'MANCHA_FLOW',
+      type: 'screenNode',
+      position: { x: -300, y: 1160 },
+      data: {
+        title: 'Detalhes da Mancha',
+        type: 'question',
+        fields: [
+          { id: 'MANCHA_QTD', text: 'Quantidade de manchas' },
+          { id: 'MANCHA_SENSIBILIDADE', text: 'Sensibilidade na mancha' },
+          { id: 'MANCHA_TEMPO', text: 'Tempo da mancha' },
+          { id: 'MANCHA_LOCAL', text: 'Local da mancha' },
+          { id: 'MANCHA_EVOLUCAO', text: 'Evolução da mancha' }
+        ],
+        primaryColor: '#2A6E4B'
+      }
+    },
+    {
+      id: 'DORM_FLOW',
+      type: 'screenNode',
+      position: { x: -80, y: 1160 },
+      data: {
+        title: 'Detalhes da Dormência',
+        type: 'question',
+        fields: [
+          { id: 'DORM_LOCAL', text: 'Local da dormência' },
+          { id: 'DORM_TEMPO', text: 'Tempo da dormência' },
+          { id: 'DORM_PIORA', text: 'Piora da dormência' }
+        ],
+        primaryColor: '#2A6E4B'
+      }
+    },
+    {
+      id: 'NEURO_FLOW',
+      type: 'screenNode',
+      position: { x: 140, y: 1160 },
+      data: {
+        title: 'Detalhes Nervosos',
+        type: 'question',
+        fields: [
+          { id: 'NEURO_TIPO', text: 'Tipo de sensação nervosa' },
+          { id: 'NEURO_LOCAL', text: 'Local dos sintomas' },
+          { id: 'NEURO_TEMPO', text: 'Tempo dos sintomas' },
+          { id: 'NEURO_FREQ', text: 'Frequência dos sintomas' }
+        ],
+        primaryColor: '#2A6E4B'
+      }
+    },
+    {
+      id: 'FRAQ_FLOW',
+      type: 'screenNode',
+      position: { x: 360, y: 1160 },
+      data: {
+        title: 'Detalhes de Fraqueza',
+        type: 'question',
+        fields: [
+          { id: 'FRAQ_LOCAL', text: 'Local da fraqueza' },
+          { id: 'FRAQ_ACIDENTE', text: 'Causou queda ou queimadura' },
+          { id: 'FRAQ_DIA', text: 'Atrapalha atividades' }
+        ],
+        primaryColor: '#2A6E4B'
+      }
+    },
+    {
+      id: 'FERIDA_FLOW',
+      type: 'screenNode',
+      position: { x: 580, y: 1160 },
+      data: {
+        title: 'Detalhes de Feridas',
+        type: 'question',
+        fields: [
+          { id: 'FERIDA_LOCAL', text: 'Local da ferida' },
+          { id: 'FERIDA_TEMPO', text: 'Tempo sem cicatrizar' }
+        ],
+        primaryColor: '#2A6E4B'
+      }
+    },
+    {
+      id: 'FACE_FLOW',
+      type: 'screenNode',
+      position: { x: 800, y: 1160 },
+      data: {
+        title: 'Detalhes na Face',
+        type: 'question',
+        fields: [
+          { id: 'FACE_SINAIS', text: 'Sinais na face e orelhas' },
+          { id: 'FACE_TEMPO', text: 'Tempo dos sinais faciais' }
+        ],
+        primaryColor: '#2A6E4B'
+      }
+    },
+    // Ramificação de Ex-paciente
+    {
+      id: 'SWITCH_EX_PATIENT',
+      type: 'switchNode',
+      position: { x: 1040, y: 940 },
+      data: {
+        fieldId: 'EX_SEQUELAS',
+        paths: [
+          { id: 'path_seq_sim', value: 'sim', label: 'Possui sequeladas' }
+        ]
+      }
+    },
+    {
+      id: 'EX_PATIENT_DETAILS',
+      type: 'screenNode',
+      position: { x: 1040, y: 1160 },
+      data: {
+        title: 'Histórico Detalhes',
+        type: 'question',
+        fields: [
+          { id: 'SEQ_TIPO', text: 'Tipo de sequela' },
+          { id: 'SEQ_IMPACTO', text: 'Impacto no trabalho e vida' }
+        ],
+        primaryColor: '#2A6E4B'
+      }
+    },
+    // Telas de Apoio e Finalização
+    {
+      id: 'PSYCHOSOCIAL',
+      type: 'screenNode',
+      position: { x: 450, y: 1380 },
+      data: {
+        title: 'Apoio Psicossocial',
+        type: 'question',
+        fields: [
+          { id: 'PSICO_IMPACTO', text: 'Impacto no humor e emoções' },
+          { id: 'PSICO_CONVERSAR', text: 'Desejo de conversar com equipe' }
+        ],
+        primaryColor: '#2A6E4B'
+      }
+    },
+    {
+      id: 'REGISTRATION',
+      type: 'screenNode',
+      position: { x: 450, y: 1560 },
+      data: { title: 'Cadastro', type: 'registration', fields: [], primaryColor: '#2A6E4B' }
+    },
+    {
+      id: 'RESULT',
+      type: 'screenNode',
+      position: { x: 450, y: 1740 },
+      data: { title: 'Resultado e UBS', type: 'result', fields: [], primaryColor: '#2A6E4B' }
+    },
+    // Nós de Regras Clínicas conectadas
+    {
+      id: 'R_CARDINAL',
+      type: 'ruleNode',
+      position: { x: -550, y: 1160 },
+      data: { condition: 'hasVal("MANCHA_SENSIBILIDADE", "sim")', alert: 'RISCO_SINAL_CARDINAL', classification: 'PRIORIDADE_AVALIACAO', priority: 100 }
+    },
+    {
+      id: 'R_CONTATO_SINTOMATICO',
+      type: 'ruleNode',
+      position: { x: 650, y: 940 },
+      data: { condition: 'hasVal("CONTATO_001", "sim")', alert: 'CONTATO_SINTOMATICO', classification: 'PRIORIDADE_AVALIACAO', priority: 90 }
+    }
+  ],
+  edges: [
+    { id: 'e-wel-priv', source: 'WELCOME', target: 'PRIVACY', type: 'smoothstep', animated: true },
+    { id: 'e-priv-prof', source: 'PRIVACY', target: 'PROFILE', type: 'smoothstep', animated: true },
+    { id: 'e-prof-sw', source: 'PROFILE', target: 'SWITCH_PERFIL', type: 'smoothstep', animated: true },
+    
+    // Conexões do Switch de Perfil (Ramificação Inicial)
+    { id: 'e-swp-sintomas', source: 'SWITCH_PERFIL', sourceHandle: 'path_sintomas', target: 'SIGNS', type: 'smoothstep', animated: true },
+    { id: 'e-swp-contato', source: 'SWITCH_PERFIL', sourceHandle: 'path_contato', target: 'CONTACT', type: 'smoothstep', animated: true },
+    { id: 'e-swp-expaciente', source: 'SWITCH_PERFIL', sourceHandle: 'path_expaciente', target: 'EX_PATIENT', type: 'smoothstep', animated: true },
+    { id: 'e-swp-fallback', source: 'SWITCH_PERFIL', sourceHandle: 'fallback', target: 'PSYCHOSOCIAL', type: 'smoothstep', animated: true },
+
+    // Conexões do Switch de Sinais (Ramificação dos Sintomas)
+    { id: 'e-signs-sw', source: 'SIGNS', target: 'SWITCH_SINAIS', type: 'smoothstep', animated: true },
+    { id: 'e-sws-manchas', source: 'SWITCH_SINAIS', sourceHandle: 'path_manchas', target: 'MANCHA_FLOW', type: 'smoothstep', animated: true },
+    { id: 'e-sws-dorm', source: 'SWITCH_SINAIS', sourceHandle: 'path_dormencia', target: 'DORM_FLOW', type: 'smoothstep', animated: true },
+    { id: 'e-sws-neuro', source: 'SWITCH_SINAIS', sourceHandle: 'path_neuro', target: 'NEURO_FLOW', type: 'smoothstep', animated: true },
+    { id: 'e-sws-fraq', source: 'SWITCH_SINAIS', sourceHandle: 'path_fraqueza', target: 'FRAQ_FLOW', type: 'smoothstep', animated: true },
+    { id: 'e-sws-ferida', source: 'SWITCH_SINAIS', sourceHandle: 'path_feridas', target: 'FERIDA_FLOW', type: 'smoothstep', animated: true },
+    { id: 'e-sws-face', source: 'SWITCH_SINAIS', sourceHandle: 'path_face', target: 'FACE_FLOW', type: 'smoothstep', animated: true },
+    { id: 'e-sws-fallback', source: 'SWITCH_SINAIS', sourceHandle: 'fallback', target: 'CONTACT', type: 'smoothstep', animated: true },
+
+    // Convergência dos Sintomas para Contato
+    { id: 'e-mancha-cont', source: 'MANCHA_FLOW', target: 'CONTACT', type: 'smoothstep', animated: true },
+    { id: 'e-dorm-cont', source: 'DORM_FLOW', target: 'CONTACT', type: 'smoothstep', animated: true },
+    { id: 'e-neuro-cont', source: 'NEURO_FLOW', target: 'CONTACT', type: 'smoothstep', animated: true },
+    { id: 'e-fraq-cont', source: 'FRAQ_FLOW', target: 'CONTACT', type: 'smoothstep', animated: true },
+    { id: 'e-ferida-cont', source: 'FERIDA_FLOW', target: 'CONTACT', type: 'smoothstep', animated: true },
+    { id: 'e-face-cont', source: 'FACE_FLOW', target: 'CONTACT', type: 'smoothstep', animated: true },
+
+    // Conexões de Ex-paciente
+    { id: 'e-exp-sw', source: 'EX_PATIENT', target: 'SWITCH_EX_PATIENT', type: 'smoothstep', animated: true },
+    { id: 'e-swexp-sim', source: 'SWITCH_EX_PATIENT', sourceHandle: 'path_seq_sim', target: 'EX_PATIENT_DETAILS', type: 'smoothstep', animated: true },
+    { id: 'e-swexp-fallback', source: 'SWITCH_EX_PATIENT', sourceHandle: 'fallback', target: 'PSYCHOSOCIAL', type: 'smoothstep', animated: true },
+    { id: 'e-expdet-psico', source: 'EX_PATIENT_DETAILS', target: 'PSYCHOSOCIAL', type: 'smoothstep', animated: true },
+
+    // Convergência Final
+    { id: 'e-cont-psico', source: 'CONTACT', target: 'PSYCHOSOCIAL', type: 'smoothstep', animated: true },
+    { id: 'e-psico-reg', source: 'PSYCHOSOCIAL', target: 'REGISTRATION', type: 'smoothstep', animated: true },
+    { id: 'e-reg-res', source: 'REGISTRATION', target: 'RESULT', type: 'smoothstep', animated: true },
+
+    // Regras Clínicas conectadas
+    { id: 'e-rule-cardinal', source: 'MANCHA_FLOW', target: 'R_CARDINAL', type: 'smoothstep', animated: true },
+    { id: 'e-rule-contato', source: 'CONTACT', target: 'R_CONTATO_SINTOMATICO', type: 'smoothstep', animated: true }
   ]
 };
