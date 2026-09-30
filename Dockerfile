@@ -26,7 +26,7 @@ RUN mkdir -p /app/public
 RUN npx prisma generate
 
 # Compila o script de seed para JS puro para execução rápida em runtime
-RUN npx esbuild prisma/seed.ts --bundle --platform=node --target=node20 --outfile=prisma/seed.js --external:@prisma/client --external:bcryptjs
+RUN npx esbuild prisma/seed.ts --bundle --platform=node --target=node20 --outfile=prisma/seed.js --external:@prisma/client
 
 # Build Next.js em modo standalone (otimizado para Docker)
 ENV NEXT_TELEMETRY_DISABLED=1

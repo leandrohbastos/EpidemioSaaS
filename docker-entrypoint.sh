@@ -41,22 +41,26 @@ npx prisma db push --accept-data-loss || echo "⚠️ [Prisma] Aviso ao executar
 
 # Executa seed inicial caso o banco de dados esteja vazio
 if [ -f prisma/seed.js ]; then
-  echo "🌱 [Seed] Verificando dados iniciais..."
+  echo "🌱 [Seed] Verificando integridade das credenciais e municípios..."
   node -e "
   const { PrismaClient } = require('@prisma/client');
   const prisma = new PrismaClient();
-  prisma.municipality.count().then(count => {
-    if (count === 0) {
-      console.log('🌱 [Seed] Banco vazio. Inserindo dados iniciais (Arari, SuperAdmin, formulários padrão)...');
+  Promise.all([
+    prisma.adminUser.count().catch(() => 0),
+    prisma.municipality.count().catch(() => 0)
+  ]).then(([adminCount, muniCount]) => {
+    const forceSeed = process.env.FORCE_SEED === 'true';
+    if (adminCount === 0 || muniCount === 0 || forceSeed) {
+      console.log('🌱 [Seed] Administradores (' + adminCount + ') ou municípios (' + muniCount + ') ausentes. Executando seed...');
       const { execSync } = require('child_process');
       try {
         execSync('node prisma/seed.js', { stdio: 'inherit' });
-        console.log('✅ [Seed] Dados iniciais inseridos com sucesso!');
+        console.log('✅ [Seed] Dados e credenciais sincronizados com sucesso!');
       } catch (err) {
-        console.warn('⚠️ [Seed] Falha ao rodar seed inicial:', err.message);
+        console.warn('⚠️ [Seed] Falha ao rodar seed:', err.message);
       }
     } else {
-      console.log('ℹ️ [Seed] Banco já contém ' + count + ' município(s). Seed ignorado.');
+      console.log('ℹ️ [Seed] Banco operacional com ' + muniCount + ' município(s) e ' + adminCount + ' administrador(es).');
     }
   }).catch(e => console.warn('⚠️ [Seed] Aviso ao verificar banco:', e.message)).finally(() => prisma.\$disconnect());
   " || true
