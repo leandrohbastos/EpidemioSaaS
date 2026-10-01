@@ -604,10 +604,10 @@ export default function PropertiesSidebar({
             </div>
 
             {/* Ação Mágica: Importar caminhos a partir das opções da pergunta */}
-            {node.data.fieldId && (
+            {Boolean(node.data.fieldId) && (
               <button 
                 onClick={() => {
-                  const targetField = globalFields.find(gf => gf.id === node.data.fieldId);
+                  const targetField = globalFields.find(gf => gf.id === (node.data.fieldId as string));
                   if (targetField && targetField.options && targetField.options.length > 0) {
                     const generatedPaths = targetField.options.map((opt: any) => ({
                       id: `path_${opt.value || Math.random().toString(36).substr(2, 5)}`,
