@@ -123,9 +123,22 @@ export default function Home() {
   // Resultado da triagem
   const [triageResult, setTriageResult] = useState<{
     sessionId: string;
-    score: number;
+    motorVersao?: string;
+    score?: number;
+    scoreOrdinal?: number;
+    prioridade?: 'NIVEL_3' | 'NIVEL_2' | 'NIVEL_1' | 'EDUCATIVO';
     classificacao: string;
-    alertas: string[];
+    motivo?: string;
+    prazoDias?: number;
+    prazoTexto?: string;
+    titulo?: string;
+    descricao?: string;
+    necessidades?: string[];
+    necessidadesLegiveis?: string[];
+    falhaSeguraAtiva?: boolean;
+    servicoTipo?: string;
+    usouFallback?: boolean;
+    alertas?: string[];
     unidadeIndicada: {
       nome: string;
       tipo: string;
@@ -968,6 +981,26 @@ export default function Home() {
                     }
                   </button>
                 </div>
+                {isProfileScreen && (
+                  <div style={{ marginTop: 18, textAlign: 'center' }}>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('HUB')}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--primary, #2A6E4B)',
+                        fontSize: 14,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        textDecoration: 'underline',
+                        padding: '6px 12px',
+                      }}
+                    >
+                      Só quero aprender sobre a doença (Espaço Educativo) →
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           );
@@ -1213,26 +1246,109 @@ export default function Home() {
         {/* ---- T020: Resultado ---- */}
         {currentScreen === 'RESULT' && triageResult && (
           <div>
-            <div className={`result-card ${triageResult.classificacao.toLowerCase()}`}>
-              <div className="result-header">
-                <span className="result-icon">{getResultConfig(triageResult.classificacao).icon}</span>
-                <span className="result-badge">{getResultConfig(triageResult.classificacao).label}</span>
-              </div>
-              <h2 className="result-title">{getResultConfig(triageResult.classificacao).title}</h2>
-              <p className="result-desc">{getResultConfig(triageResult.classificacao).desc}</p>
-            </div>
+            {triageResult.prioridade ? (
+              /* ---- TELA DE RESULTADO MOTOR V2 (Seção 9.3) ---- */
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                {/* 1. Faixa Colorida por Prioridade */}
+                <div style={{
+                  padding: '24px 20px',
+                  borderRadius: 16,
+                  background: triageResult.prioridade === 'NIVEL_3' ? '#FEF2F2' : triageResult.prioridade === 'NIVEL_2' ? '#FEF3C7' : triageResult.prioridade === 'NIVEL_1' ? '#F0FDF4' : '#EFF6FF',
+                  border: `2px solid ${triageResult.prioridade === 'NIVEL_3' ? '#F87171' : triageResult.prioridade === 'NIVEL_2' ? '#FBBF24' : triageResult.prioridade === 'NIVEL_1' ? '#86EFAC' : '#93C5FD'}`,
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.04)',
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                    <span style={{ fontSize: 28 }}>
+                      {triageResult.prioridade === 'NIVEL_3' ? '🚨' : triageResult.prioridade === 'NIVEL_2' ? '⚠️' : triageResult.prioridade === 'NIVEL_1' ? '✅' : '💡'}
+                    </span>
+                    <span style={{
+                      padding: '4px 12px',
+                      borderRadius: 20,
+                      fontSize: 12,
+                      fontWeight: 800,
+                      textTransform: 'uppercase',
+                      background: triageResult.prioridade === 'NIVEL_3' ? '#DC2626' : triageResult.prioridade === 'NIVEL_2' ? '#D97706' : triageResult.prioridade === 'NIVEL_1' ? '#16A34A' : '#2563EB',
+                      color: '#fff',
+                    }}>
+                      {triageResult.prioridade === 'NIVEL_3' ? 'Avaliação Prioritária' : triageResult.prioridade === 'NIVEL_2' ? 'Consulta Recomendada' : triageResult.prioridade === 'NIVEL_1' ? 'Avaliação de Rotina' : 'Orientação Informativa'}
+                    </span>
+                  </div>
 
-            {triageResult.alertas.length > 0 && (
-              <div style={{ marginTop: 24 }}>
-                <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-main)', marginBottom: 12 }}>Resumo:</h3>
-                <ul style={{ paddingLeft: 20, color: 'var(--text-muted)', fontSize: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {triageResult.alertas.map((alerta: string, idx: number) => <li key={idx}>{alerta}</li>)}
-                </ul>
+                  <h2 style={{ fontSize: 20, fontWeight: 800, color: '#111827', margin: '0 0 10px 0', lineHeight: 1.35 }}>
+                    {triageResult.titulo || 'Avaliação recomendada'}
+                  </h2>
+                  <p style={{ fontSize: 16, color: '#374151', margin: 0, lineHeight: 1.5 }}>
+                    {triageResult.descricao || 'Suas respostas mostram sinais que merecem avaliação da equipe de saúde.'}
+                  </p>
+                </div>
+
+                {/* 2. Prazo Concreto (Novo v2) */}
+                {triageResult.prazoDias ? (
+                  <div style={{
+                    padding: '16px 20px',
+                    borderRadius: 14,
+                    background: '#FFFBEB',
+                    border: '1.5px solid #FCD34D',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 14,
+                  }}>
+                    <span style={{ fontSize: 28 }}>📅</span>
+                    <div>
+                      <span style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: '#B45309', display: 'block' }}>
+                        Prazo recomendado para comparecimento
+                      </span>
+                      <strong style={{ fontSize: 17, color: '#92400E' }}>
+                        Procure a unidade nos próximos {triageResult.prazoDias} dias.
+                      </strong>
+                    </div>
+                  </div>
+                ) : null}
+
+                {/* 3. Necessidades de Cuidado em Linguagem Leiga (Novo v2) */}
+                {triageResult.necessidadesLegiveis && triageResult.necessidadesLegiveis.length > 0 && (
+                  <div style={{
+                    padding: '18px 20px',
+                    borderRadius: 14,
+                    background: '#F8FAFC',
+                    border: '1.5px solid #E2E8F0',
+                  }}>
+                    <h3 style={{ fontSize: 15, fontWeight: 700, color: '#1E293B', margin: '0 0 10px 0', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>🩺</span> A equipe de saúde também vai avaliar:
+                    </h3>
+                    <ul style={{ margin: 0, paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {triageResult.necessidadesLegiveis.map((nec, idx) => (
+                        <li key={idx} style={{ fontSize: 15, color: '#334155', lineHeight: 1.4 }}>
+                          <strong>{nec}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* ---- TELA DE RESULTADO LEGADA V1 ---- */
+              <div className={`result-card ${triageResult.classificacao.toLowerCase()}`}>
+                <div className="result-header">
+                  <span className="result-icon">{getResultConfig(triageResult.classificacao).icon}</span>
+                  <span className="result-badge">{getResultConfig(triageResult.classificacao).label}</span>
+                </div>
+                <h2 className="result-title">{getResultConfig(triageResult.classificacao).title}</h2>
+                <p className="result-desc">{getResultConfig(triageResult.classificacao).desc}</p>
+                {triageResult.alertas && triageResult.alertas.length > 0 && (
+                  <div style={{ marginTop: 24 }}>
+                    <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-main)', marginBottom: 12 }}>Resumo:</h3>
+                    <ul style={{ paddingLeft: 20, color: 'var(--text-muted)', fontSize: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {triageResult.alertas.map((alerta: string, idx: number) => <li key={idx}>{alerta}</li>)}
+                    </ul>
+                  </div>
+                )}
               </div>
             )}
 
+            {/* 4. Unidade de Saúde Indicada (Universal) */}
             {triageResult.unidadeIndicada && (
-              <div style={{ marginTop: 32, padding: 20, border: '1.5px solid #BBF7D0', borderRadius: 14, background: '#F0FDF4' }}>
+              <div style={{ marginTop: 24, padding: 20, border: '1.5px solid #BBF7D0', borderRadius: 14, background: '#F0FDF4' }}>
                 <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12 }}>
                   <span style={{ fontSize: 28 }}>🏥</span>
                   <div>
@@ -1247,7 +1363,7 @@ export default function Home() {
                   <span>⏰ Horário: {triageResult.unidadeIndicada.horario}</span>
                 </div>
 
-                <div style={{ marginTop: 14 }}>
+                <div style={{ marginTop: 14, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                   <a
                     href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${triageResult.unidadeIndicada.nome}, ${triageResult.unidadeIndicada.endereco || ''}, ${triageResult.unidadeIndicada.bairro || ''}, ${municipalityName}`)}`}
                     target="_blank"
@@ -1268,16 +1384,41 @@ export default function Home() {
                   >
                     🗺️ Traçar Rota no Google Maps
                   </a>
+                  {triageResult.unidadeIndicada.telefone && (
+                    <a
+                      href={`tel:${triageResult.unidadeIndicada.telefone.replace(/\D/g, '')}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '12px 16px',
+                        background: '#fff',
+                        color: '#15803D',
+                        border: '1.5px solid #BBF7D0',
+                        borderRadius: 10,
+                        textDecoration: 'none',
+                        fontWeight: 700,
+                        fontSize: 14,
+                      }}
+                    >
+                      📞 Ligar para a Unidade
+                    </a>
+                  )}
                 </div>
               </div>
             )}
 
-            <div style={{ marginTop: 40, padding: 16, background: '#EFF6FF', borderRadius: 8, display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-              <span style={{ fontSize: 20 }}>ℹ️</span>
-              <p style={{ fontSize: 13, color: '#1E3A8A', margin: 0, lineHeight: 1.4 }}>
-                Lembre-se: este aplicativo apenas oferece orientações baseadas nas suas respostas. 
-                <strong> Não substitui uma consulta médica.</strong>
-              </p>
+            {/* 5. Disclaimer Permanente Obrigatório (Seção 9.3) */}
+            <div style={{ marginTop: 32, padding: 18, background: '#EFF6FF', border: '1.5px solid #BFDBFE', borderRadius: 12, display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+              <span style={{ fontSize: 24 }}>ℹ️</span>
+              <div style={{ fontSize: 13.5, color: '#1E3A8A', lineHeight: 1.5 }}>
+                <p style={{ margin: '0 0 6px 0', fontWeight: 700 }}>
+                  Esses sinais podem ter várias causas. Só a equipe de saúde pode avaliar direito.
+                </p>
+                <p style={{ margin: 0, color: '#3B82F6' }}>
+                  Este autoexame é um instrumento de triagem comunitária e acolhimento do SUS. Não substitui consulta médica presencial.
+                </p>
+              </div>
             </div>
 
             <div className="btn-area">

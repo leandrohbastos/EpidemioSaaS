@@ -7,6 +7,7 @@ export interface FormTemplateMeta {
   key: string;
   name: string;
   slug: string;
+  patologia: string;
   type: 'formulario' | 'quiz';
   category: 'hanseniase' | 'dengue' | 'tuberculose' | 'educativo';
   description: string;
@@ -21,6 +22,7 @@ export const AVAILABLE_TEMPLATES: Record<string, FormTemplateMeta> = {
     key: 'hanseniase',
     name: 'Triagem Hanseníase (DES-MANCHAR)',
     slug: 'triagem',
+    patologia: 'hanseniase',
     type: 'formulario',
     category: 'hanseniase',
     description: 'Protocolo clínico oficial para detecção precoce de manchas, dormência e perda de sensibilidade.',
@@ -33,6 +35,7 @@ export const AVAILABLE_TEMPLATES: Record<string, FormTemplateMeta> = {
     key: 'dengue',
     name: 'Triagem Dengue & Arboviroses',
     slug: 'dengue',
+    patologia: 'dengue',
     type: 'formulario',
     category: 'dengue',
     description: 'Classificação de risco (Grupos A, B, C, D), sinais de alarme e foco de transmissão no bairro.',
@@ -45,6 +48,7 @@ export const AVAILABLE_TEMPLATES: Record<string, FormTemplateMeta> = {
     key: 'tuberculose',
     name: 'Triagem Tuberculose (Respiratório)',
     slug: 'tuberculose',
+    patologia: 'tuberculose',
     type: 'formulario',
     category: 'tuberculose',
     description: 'Busca ativa de Sintomáticos Respiratórios (tosse >= 3 semanas, hemoptise e contatos domiciliares).',
@@ -57,6 +61,7 @@ export const AVAILABLE_TEMPLATES: Record<string, FormTemplateMeta> = {
     key: 'quiz',
     name: 'Quiz Educativo & Mitos e Verdades',
     slug: 'quiz-educativo',
+    patologia: 'educativo',
     type: 'quiz',
     category: 'educativo',
     description: 'Jogo interativo com 5 perguntas e explicações didáticas para escolas e salas de espera de UBS.',

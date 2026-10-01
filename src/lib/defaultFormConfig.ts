@@ -25,10 +25,9 @@ export const defaultFormConfig = {
       type: 'single_choice',
       required: true,
       options: [
-        { value: 'sinto_sintomas', label: 'Estou sentindo manchas, dormências ou outros sinais', weight: 0 },
-        { value: 'contato', label: 'Moro ou convivo com alguém que tem Hanseníase', weight: 0 },
-        { value: 'ex_paciente', label: 'Já tive Hanseníase e sinto pioras ou quero apoio', weight: 0 },
-        { value: 'curiosidade', label: 'Apenas curiosidade / Quero aprender mais', weight: 0 },
+        { value: 'sinto_sintomas', label: 'Estou com algum sinal ou sintoma', weight: 0 },
+        { value: 'contato', label: 'Tive contato com alguém que teve hanseníase', weight: 0 },
+        { value: 'ex_paciente', label: 'Tenho ou já tive hanseníase', weight: 0 },
       ]
     },
     {

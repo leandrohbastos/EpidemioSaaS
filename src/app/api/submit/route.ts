@@ -1,22 +1,25 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
-import { sendPriorityTriageAlert } from '@/lib/whatsapp';
-import { evaluateSafeCondition } from '@/lib/ruleEngine';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+import { evaluateSafeCondition } from '@/lib/ruleEngine';
+import { resolveEngineMode } from '@/lib/triage/mode';
+import { normalize } from '@/lib/triage/normalize';
+import { getWorkspaceRuleCatalog } from '@/lib/triage/catalog';
+import { evaluateV2 } from '@/lib/triage/engine';
+import { runShadowSafely } from '@/lib/triage/shadow';
+import { resolveService, calculateDistanceKm } from '@/lib/triage/routing';
+import { enqueueWhatsAppMessage } from '@/lib/queue/outbox';
+import { PRIORITY_MESSAGES, NEED_DESCRIPTIONS_PATIENT } from '@/lib/triage/messages';
+import { TriagePriority, maxPriority } from '@/lib/triage/types';
 
-// Helper to calculate distance between two coordinates in km (Haversine Formula)
-function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number) {
-  const R = 6371; // Earth's radius in km
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
+// Mapeador de compatibilidade v2 -> v1 para campos legados
+function mapV2ToLegacy(pri: TriagePriority): string {
+  switch (pri) {
+    case 'NIVEL_3': return 'PRIORIDADE_AVALIACAO';
+    case 'NIVEL_2': return 'PROCURAR_UBS';
+    case 'NIVEL_1': return 'ATENCAO';
+    default:        return 'INFORMATIVO';
+  }
 }
 
 export async function POST(request: Request) {
@@ -24,7 +27,7 @@ export async function POST(request: Request) {
     // 1. Rate Limiting por IP contra DoS e inserções massivas
     const clientIp = getClientIp(request);
     const rateLimit = checkRateLimit(`submit:${clientIp}`, {
-      limit: 30,           // Máximo 30 submissões por minuto por IP
+      limit: 30, // Máximo 30 submissões por minuto por IP
       windowMs: 60 * 1000,
     });
 
@@ -51,7 +54,7 @@ export async function POST(request: Request) {
       pontoReferencia,
       latitude,
       longitude,
-      responses, // Record<fieldId, string | string[]>
+      responses,
     } = body;
 
     if (!municipalityId || typeof municipalityId !== 'string') {
@@ -66,163 +69,237 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Respostas são obrigatórias.' }, { status: 400 });
     }
 
-    // 2. Fetch form config and health units (busca por ID ou slug como fallback)
+    // 2. Busca Município e Workspace
     const municipality = await prisma.municipality.findFirst({
       where: {
         OR: [
           { id: municipalityId },
           { slug: municipalityId }
         ]
+      },
+      include: {
+        healthUnits: true,
       }
     });
-    if (!municipality) return NextResponse.json({ error: 'Município não encontrado.' }, { status: 404 });
+
+    if (!municipality) {
+      return NextResponse.json({ error: 'Município não encontrado.' }, { status: 404 });
+    }
 
     const realMunicipalityId = municipality.id;
 
-    let configFormulario: any = municipality.configFormulario;
+    let workspace: any = null;
+    if (workspaceId && typeof workspaceId === 'string') {
+      workspace = await prisma.formWorkspace.findFirst({
+        where: {
+          municipalityId: realMunicipalityId,
+          OR: [{ id: workspaceId }, { slug: workspaceId }],
+          ativo: true,
+        },
+      });
+    }
+
+    // 3. Resolve Modo do Motor de Triagem (kill-switch > patologia > workspace > município)
+    const patologiaAtiva = workspace?.patologia || 'hanseniase';
+    const motorModo = resolveEngineMode({
+      killSwitch: process.env.TRIAGE_ENGINE_KILL_SWITCH,
+      patologia: patologiaAtiva,
+      workspace: workspace?.motorVersao,
+      municipality: municipality.motorVersao || 'v1',
+    });
+
+    let configFormulario: any = workspace?.configFormulario || municipality.configFormulario;
     if (!configFormulario) {
       const { defaultFormConfig } = await import('@/lib/defaultFormConfig');
       configFormulario = defaultFormConfig;
     }
 
-    const healthUnits = await prisma.healthUnit.findMany({
-      where: { municipalityId: realMunicipalityId },
-    });
+    // Normaliza os dados de entrada
+    const input = normalize(body, configFormulario);
+    input.municipalityId = realMunicipalityId;
+    input.workspaceId = workspace?.id || null;
 
-    // Map options by fieldId and value for quick lookup
-    const weightMap: Record<string, Record<string, number>> = {};
-    if (configFormulario.fields) {
-      configFormulario.fields.forEach((field: any) => {
-        weightMap[field.id] = {};
-        if (field.options) {
-          field.options.forEach((opt: any) => {
-            weightMap[field.id][opt.value] = opt.weight || 0;
-          });
-        }
-      });
-    }
+    // Catálogo de regras do workspace
+    const catalog = getWorkspaceRuleCatalog(workspace || municipality, workspace?.id);
 
-    // 3. Calculate clinical score from weights
-    let score = 0;
-    const answeredFields = Object.keys(responses);
+    // 4. Execução do Motor Legado v1 (se modo v1 ou shadow)
+    let legacyScore = 0;
+    let legacyClassification = 'INFORMATIVO';
+    let legacyAlerts: string[] = [];
+    let legacyRulesApplied: string[] = [];
 
-    answeredFields.forEach(fieldId => {
-      const val = responses[fieldId];
-      if (Array.isArray(val)) {
-        val.forEach(v => {
-          if (weightMap[fieldId] && weightMap[fieldId][v] !== undefined) {
-            score += weightMap[fieldId][v];
+    if (motorModo === 'v1' || motorModo === 'shadow') {
+      const weightMap: Record<string, Record<string, number>> = {};
+      if (configFormulario.fields) {
+        configFormulario.fields.forEach((field: any) => {
+          weightMap[field.id] = {};
+          if (field.options) {
+            field.options.forEach((opt: any) => {
+              weightMap[field.id][opt.value] = opt.weight || 0;
+            });
           }
         });
-      } else {
-        if (weightMap[fieldId] && weightMap[fieldId][val] !== undefined) {
-          score += weightMap[fieldId][val];
-        }
       }
-    });
 
-    // 4. Evaluate Automatic Rules via Safe AST Evaluator (Zero RCE Risk)
-    const alerts: string[] = [];
-    const rulesApplied: string[] = [];
-    let classificationOverride: string | null = null;
-
-    const rules = Array.isArray(configFormulario.rules) ? [...configFormulario.rules] : [];
-    rules.sort((a: any, b: any) => (b.priority || 0) - (a.priority || 0)); // Highest first
-    
-    rules.forEach((rule: any) => {
-      try {
-        const isMatch = evaluateSafeCondition(rule.condition, responses);
-        if (isMatch) {
-          if (rule.classification && !classificationOverride) {
-            classificationOverride = rule.classification;
-          }
-          if (rule.alert && !alerts.includes(rule.alert)) {
-            alerts.push(rule.alert);
-          }
-          if (!rulesApplied.includes(rule.id)) {
-            rulesApplied.push(rule.id);
-          }
-        }
-      } catch (err) {
-        console.error('[Security Triage Engine] Falha ao processar regra de forma segura:', rule.id);
-      }
-    });
-
-    // 5. Score-based Classification
-    let classification = 'INFORMATIVO';
-    if (score >= 9) {
-      classification = 'PRIORIDADE_AVALIACAO';
-    } else if (score >= 6) {
-      classification = 'PROCURAR_UBS';
-    } else if (score >= 3) {
-      classification = 'ATENCAO';
-    }
-
-    // Override classification if forced by rules
-    if (classificationOverride) {
-      const levels = ['INFORMATIVO', 'ATENCAO', 'PROCURAR_UBS', 'PRIORIDADE_AVALIACAO'];
-      const currentIdx = levels.indexOf(classification);
-      const overrideIdx = levels.indexOf(classificationOverride);
-      if (overrideIdx > currentIdx) {
-        classification = classificationOverride;
-      }
-    }
-
-    // Safe fallback rule if invalid classification
-    if (!classification) {
-      classification = 'ATENCAO';
-      alerts.push('ERRO_REGRA');
-      rulesApplied.push('R_FALHA_SEGURA');
-    }
-
-    // 6. Closest Health Unit Selector
-    let closestUnit: typeof healthUnits[0] | null = null;
-
-    const numLat = typeof latitude === 'number' ? latitude : parseFloat(latitude);
-    const numLng = typeof longitude === 'number' ? longitude : parseFloat(longitude);
-
-    if (!isNaN(numLat) && !isNaN(numLng) && healthUnits.length > 0) {
-      let minDistance = Infinity;
-      healthUnits.forEach(unit => {
-        if (unit.lat !== null && unit.lng !== null) {
-          const dist = calculateDistance(numLat, numLng, unit.lat, unit.lng);
-          if (dist < minDistance) {
-            minDistance = dist;
-            closestUnit = unit;
+      const answeredFields = Object.keys(responses);
+      answeredFields.forEach(fieldId => {
+        const val = responses[fieldId];
+        if (Array.isArray(val)) {
+          val.forEach(v => {
+            if (weightMap[fieldId] && weightMap[fieldId][v] !== undefined) {
+              legacyScore += weightMap[fieldId][v];
+            }
+          });
+        } else {
+          if (weightMap[fieldId] && weightMap[fieldId][val] !== undefined) {
+            legacyScore += weightMap[fieldId][val];
           }
         }
       });
-    }
 
-    // Bairro/Neighborhood fallback
-    if (!closestUnit && bairro && typeof bairro === 'string' && healthUnits.length > 0) {
-      const normBairro = bairro.toLowerCase().trim();
-      closestUnit = healthUnits.find(u => u.bairro.toLowerCase().trim() === normBairro) || null;
+      let classificationOverride: string | null = null;
+      const rules = Array.isArray(configFormulario.rules) ? [...configFormulario.rules] : [];
+      rules.sort((a: any, b: any) => (b.priority || 0) - (a.priority || 0));
 
-      if (!closestUnit) {
-        closestUnit = healthUnits.find(u => u.bairro.toLowerCase().includes(normBairro) || normBairro.includes(u.bairro.toLowerCase())) || null;
+      rules.forEach((rule: any) => {
+        try {
+          if (evaluateSafeCondition(rule.condition, responses)) {
+            if (rule.classification && !classificationOverride) {
+              classificationOverride = rule.classification;
+            }
+            if (rule.alert && !legacyAlerts.includes(rule.alert)) {
+              legacyAlerts.push(rule.alert);
+            }
+            if (!legacyRulesApplied.includes(rule.id)) {
+              legacyRulesApplied.push(rule.id);
+            }
+          }
+        } catch {}
+      });
+
+      if (legacyScore >= 9) legacyClassification = 'PRIORIDADE_AVALIACAO';
+      else if (legacyScore >= 6) legacyClassification = 'PROCURAR_UBS';
+      else if (legacyScore >= 3) legacyClassification = 'ATENCAO';
+
+      if (classificationOverride) {
+        const levels = ['INFORMATIVO', 'ATENCAO', 'PROCURAR_UBS', 'PRIORIDADE_AVALIACAO'];
+        if (levels.indexOf(classificationOverride) > levels.indexOf(legacyClassification)) {
+          legacyClassification = classificationOverride;
+        }
       }
     }
 
-    // Final reference fallback (use "Referência" unit or first available)
-    if (!closestUnit && healthUnits.length > 0) {
-      closestUnit = healthUnits.find(u => u.tipo.toLowerCase() === 'referência') || healthUnits[0];
+    // 5. Execução do Motor v2 (se modo v2 ou shadow)
+    let v2Decision: any = null;
+    let shadowOutcome: any = null;
+
+    if (motorModo === 'v2') {
+      try {
+        v2Decision = evaluateV2(input, catalog, {
+          politicaContato: (municipality.politicaContato as any) || null,
+          versaoQuestionario: workspace?.versaoQuestionario || '2.0.0',
+        });
+      } catch (err) {
+        console.error('[Engine v2 Execution Error]:', err);
+        // Degradação graciosa em v2: falha segura com NIVEL_2
+        v2Decision = {
+          prioridade: 'NIVEL_2' as TriagePriority,
+          motivo: 'Recomendamos avaliação presencial na unidade de saúde',
+          motivoRegraId: 'FALLBACK_SEGURANCA',
+          necessidades: ['AVALIACAO_DERMATONEUROLOGICA'],
+          scoreOrdinal: 0,
+          camadaDecisora: 3,
+          regrasDisparadas: [],
+          falhaSegura: { ativa: true, motivo: 'Erro interno avaliado em modo seguro' },
+          prazoDias: 10,
+          roteamento: null,
+          proveniencia: {
+            motorVersao: 'v2',
+            versaoQuestionario: '2.0.0',
+            versaoCatalogo: catalog.versao,
+            avaliadoEm: new Date().toISOString(),
+          },
+        };
+      }
+    } else if (motorModo === 'shadow') {
+      shadowOutcome = await runShadowSafely(input, catalog, {
+        politicaContato: (municipality.politicaContato as any) || null,
+        versaoQuestionario: workspace?.versaoQuestionario || '2.0.0',
+      });
     }
 
-    // Sanitiza strings de contato
+    // 6. Roteamento de Unidade de Saúde
+    const numLat = typeof latitude === 'number' ? latitude : parseFloat(latitude);
+    const numLng = typeof longitude === 'number' ? longitude : parseFloat(longitude);
+    const geoCtx = {
+      municipalityId: realMunicipalityId,
+      lat: !isNaN(numLat) ? numLat : null,
+      lng: !isNaN(numLng) ? numLng : null,
+      bairro: typeof bairro === 'string' ? bairro : null,
+      routingConfig: municipality.configRoteamento,
+    };
+
+    let routingResult: any = null;
+    let closestUnitObj: any = null;
+
+    if (motorModo === 'v2' && v2Decision) {
+      routingResult = await resolveService(v2Decision, geoCtx);
+      v2Decision.roteamento = routingResult;
+      closestUnitObj = municipality.healthUnits.find(u => u.id === routingResult.unidadeId) || null;
+    } else {
+      // Roteamento v1 legado por Haversine / Bairro
+      let minDistance = Infinity;
+      municipality.healthUnits.forEach(unit => {
+        if (unit.lat !== null && unit.lng !== null && !isNaN(numLat) && !isNaN(numLng)) {
+          const dist = calculateDistanceKm(numLat, numLng, unit.lat, unit.lng);
+          if (dist < minDistance) {
+            minDistance = dist;
+            closestUnitObj = unit;
+          }
+        }
+      });
+
+      if (!closestUnitObj && bairro && typeof bairro === 'string') {
+        const normBairro = bairro.toLowerCase().trim();
+        closestUnitObj = municipality.healthUnits.find(u => u.bairro?.toLowerCase().trim() === normBairro) || null;
+      }
+
+      if (!closestUnitObj && municipality.healthUnits.length > 0) {
+        closestUnitObj = municipality.healthUnits.find(u => u.tipo.toLowerCase() === 'referência') || municipality.healthUnits[0];
+      }
+    }
+
+    // 7. Sanitização dos dados cadastrais
     const sanitizedNome = typeof nome === 'string' ? nome.trim().substring(0, 150) : null;
     const sanitizedWhatsapp = typeof whatsapp === 'string' ? whatsapp.trim().substring(0, 30) : null;
     const sanitizedBairro = typeof bairro === 'string' ? bairro.trim().substring(0, 100) : null;
     const sanitizedPontoRef = typeof pontoReferencia === 'string' ? pontoReferencia.trim().substring(0, 150) : null;
 
-    // 7. Database Transaction to Save Data
+    // Decisão final a ser persistida como oficial
+    const isV2Official = motorModo === 'v2';
+    const oficialClassificacao = isV2Official
+      ? mapV2ToLegacy(v2Decision.prioridade)
+      : legacyClassification;
+    const oficialScore = isV2Official
+      ? v2Decision.scoreOrdinal
+      : legacyScore;
+    const oficialAlertas = isV2Official
+      ? v2Decision.necessidades
+      : legacyAlerts;
+    const oficialUnidadeNome = isV2Official
+      ? routingResult.unidadeNome
+      : (closestUnitObj ? closestUnitObj.nome : 'Unidade de Atendimento');
+
+    // 8. Transação ACID no PostgreSQL via Prisma
+    const answeredFields = Object.keys(responses);
     const session = await prisma.responseSession.create({
       data: {
         municipalityId: realMunicipalityId,
-        workspaceId: typeof workspaceId === 'string' ? workspaceId : null,
+        workspaceId: workspace?.id || null,
         qrSourceId: typeof qrSourceId === 'string' ? qrSourceId : null,
         status: 'finalizado',
-        ultimaTela: 'T039',
+        ultimaTela: 'RESULT',
+        perfil: input.profile,
         nome: sanitizedNome,
         whatsapp: sanitizedWhatsapp,
         aceitouLGPD: true,
@@ -239,18 +316,42 @@ export async function POST(request: Request) {
         },
         result: {
           create: {
-            score,
-            classificacao: classification,
-            alertas: JSON.stringify(alerts),
-            regrasAplicadas: JSON.stringify(rulesApplied),
-            unidadeIndicada: closestUnit ? closestUnit.nome : 'Unidade Geral de Referência',
+            // Campos de compatibilidade v1
+            score: oficialScore,
+            classificacao: oficialClassificacao,
+            alertas: JSON.stringify(oficialAlertas),
+            regrasAplicadas: JSON.stringify(
+              isV2Official
+                ? v2Decision.regrasDisparadas.map((r: any) => r.id)
+                : legacyRulesApplied
+            ),
+            unidadeIndicada: oficialUnidadeNome,
+
+            // Campos Motor v2
+            prioridade: isV2Official ? v2Decision.prioridade : null,
+            motivo: isV2Official ? v2Decision.motivo : null,
+            motivoRegraId: isV2Official ? v2Decision.motivoRegraId : null,
+            necessidades: isV2Official ? v2Decision.necessidades : [],
+            scoreOrdinal: isV2Official ? v2Decision.scoreOrdinal : null,
+            camadaDecisora: isV2Official ? v2Decision.camadaDecisora : null,
+            servicoTipo: isV2Official ? routingResult.servicoTipo : null,
+            servicoUnitId: isV2Official ? routingResult.unidadeId : closestUnitObj?.id || null,
+            usouFallback: isV2Official ? routingResult.usouFallback : false,
+            motivoFallback: isV2Official ? routingResult.motivoFallback : null,
+            falhaSeguraAtiva: isV2Official ? v2Decision.falhaSegura.ativa : false,
+            falhaSeguraMotivo: isV2Official ? v2Decision.falhaSegura.motivo : null,
+            prazoDias: isV2Official ? v2Decision.prazoDias : null,
+            motorVersao: motorModo,
+            versaoQuestionario: workspace?.versaoQuestionario || '1.0.0',
+            versaoCatalogo: catalog.versao,
+            regrasDisparadas: isV2Official ? v2Decision.regrasDisparadas : null,
           },
         },
         funnelEvents: {
           create: [
-            { evento: 'accept_consent', tela: 'T035' },
-            { evento: 'choose_location', tela: 'T036' },
-            { evento: 'view_result', tela: 'T039' },
+            { evento: 'accept_consent', tela: 'PRIVACY' },
+            { evento: 'choose_location', tela: 'LOCATION' },
+            { evento: 'view_result', tela: 'RESULT' },
           ],
         },
       },
@@ -259,32 +360,108 @@ export async function POST(request: Request) {
       },
     });
 
-    // 8. Disparo seguro do WhatsApp se paciente informou telefone
-    if (sanitizedWhatsapp) {
-      sendPriorityTriageAlert({
-        destinatario: sanitizedWhatsapp,
-        nomePaciente: sanitizedNome || 'Cidadão',
-        classificacao: classification,
-        score,
-        unidadeIndicada: closestUnit ? closestUnit.nome : undefined,
-        municipioNome: municipality.nome,
-      }).catch(err => console.error('[WhatsApp Service Error]:', err instanceof Error ? err.message : 'Unknown'));
+    // 9. Persistência da Shadow Run (se executado em modo shadow)
+    if (motorModo === 'shadow' && shadowOutcome) {
+      let divergencia = 'igual';
+      if (shadowOutcome.status === 'erro') {
+        divergencia = 'erro';
+      } else if (shadowOutcome.decision) {
+        const v2LegacyEq = mapV2ToLegacy(shadowOutcome.decision.prioridade);
+        const priOrder = ['INFORMATIVO', 'ATENCAO', 'PROCURAR_UBS', 'PRIORIDADE_AVALIACAO'];
+        const v1Idx = priOrder.indexOf(legacyClassification);
+        const v2Idx = priOrder.indexOf(v2LegacyEq);
+        if (v2Idx > v1Idx) divergencia = 'v2_maior';
+        else if (v2Idx < v1Idx) divergencia = 'v2_menor';
+      }
+
+      await prisma.triageShadowRun.create({
+        data: {
+          sessionId: session.id,
+          municipalityId: realMunicipalityId,
+          workspaceId: workspace?.id || null,
+          v1Classificacao: legacyClassification,
+          v1Score: legacyScore,
+          v2Prioridade: shadowOutcome.decision?.prioridade || null,
+          v2Necessidades: shadowOutcome.decision?.necessidades || [],
+          v2CamadaDecisora: shadowOutcome.decision?.camadaDecisora || null,
+          v2RegrasDisparadas: shadowOutcome.decision?.regrasDisparadas || null,
+          divergencia,
+          status: shadowOutcome.status,
+          erro: shadowOutcome.erro || null,
+          durationMs: shadowOutcome.durationMs,
+          versaoCatalogo: catalog.versao,
+        },
+      }).catch(err => console.error('[Shadow Run DB Save Error]:', err));
     }
 
-    // 9. Retorno seguro de resultados ao paciente
+    // 10. Enfileiramento seguro de WhatsApp (Fase 11 Outbox assíncrono)
+    const ehPrioritario = isV2Official
+      ? v2Decision.prioridade === 'NIVEL_3'
+      : legacyClassification === 'PRIORIDADE_AVALIACAO';
+
+    if (ehPrioritario && sanitizedWhatsapp) {
+      const msgTexto = [
+        `🚨 *ORIENTAÇÃO DE SAÚDE - ${municipality.nome}* 🚨`,
+        ``,
+        `Olá, ${sanitizedNome || 'cidadão(ã)'}! Registramos o preenchimento do seu autoexame de pele e nervos.`,
+        `Identificamos sinais que merecem avaliação com brevidade pela equipe de saúde.`,
+        oficialUnidadeNome ? `🏥 *Unidade indicada:* ${oficialUnidadeNome}` : '',
+        `Recomendamos comparecer à unidade para avaliação clínica com um profissional.`,
+        `_Mensagem automática institucional do município de ${municipality.nome}._`,
+      ].filter(Boolean).join('\n');
+
+      await enqueueWhatsAppMessage({
+        municipalityId: realMunicipalityId,
+        sessionId: session.id,
+        telefone: sanitizedWhatsapp,
+        mensagem: msgTexto,
+      });
+    }
+
+    // 11. Montagem da resposta pública de alta segurança para o cidadão
+    const unidadeFinal = closestUnitObj ? {
+      nome: closestUnitObj.nome,
+      tipo: closestUnitObj.tipo,
+      endereco: closestUnitObj.endereco,
+      bairro: closestUnitObj.bairro,
+      horario: closestUnitObj.horario,
+      telefone: closestUnitObj.telefone,
+    } : null;
+
+    if (isV2Official) {
+      const msgInfo = PRIORITY_MESSAGES[v2Decision.prioridade as TriagePriority];
+      const necessidadesLegiveis = v2Decision.necessidades.map(
+        (n: string) => NEED_DESCRIPTIONS_PATIENT[n] || n
+      );
+
+      return NextResponse.json({
+        sessionId: session.id,
+        motorVersao: 'v2',
+        prioridade: v2Decision.prioridade,
+        classificacao: oficialClassificacao,
+        scoreOrdinal: v2Decision.scoreOrdinal,
+        motivo: v2Decision.motivo,
+        prazoDias: v2Decision.prazoDias,
+        prazoTexto: msgInfo.prazoTexto,
+        titulo: msgInfo.title,
+        descricao: msgInfo.description,
+        necessidades: v2Decision.necessidades,
+        necessidadesLegiveis,
+        falhaSeguraAtiva: v2Decision.falhaSegura.ativa,
+        unidadeIndicada: unidadeFinal,
+        servicoTipo: routingResult?.servicoTipo || 'UBS_TERRITORIAL',
+        usouFallback: routingResult?.usouFallback || false,
+      });
+    }
+
+    // Resposta legada v1
     return NextResponse.json({
       sessionId: session.id,
-      score: session.result?.score,
-      classificacao: session.result?.classificacao,
-      alertas: alerts,
-      unidadeIndicada: closestUnit ? {
-        nome: closestUnit.nome,
-        tipo: closestUnit.tipo,
-        endereco: closestUnit.endereco,
-        bairro: closestUnit.bairro,
-        horario: closestUnit.horario,
-        telefone: closestUnit.telefone,
-      } : null,
+      motorVersao: 'v1',
+      score: legacyScore,
+      classificacao: legacyClassification,
+      alertas: legacyAlerts,
+      unidadeIndicada: unidadeFinal,
     });
   } catch (error) {
     console.error('[Security Submit Error]:', error instanceof Error ? error.message : 'Unknown error');

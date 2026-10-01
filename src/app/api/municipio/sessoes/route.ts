@@ -30,11 +30,42 @@ export async function GET(request: Request) {
       take: 1000 // Limite para não sobrecarregar
     });
 
-    const sanitized = sessions.map(s => ({
-      ...s,
-      nome: isNominalAllowed ? s.nome : 'Oculto (LGPD)',
-      whatsapp: isNominalAllowed ? s.whatsapp : '(99) 9****-****',
-    }));
+    const sanitized = sessions.map(s => {
+      let r = s.result ? { ...s.result } : null;
+      if (r && !isNominalAllowed) {
+        // Papel TI não vê necessidades, motivo nem regras aplicadas
+        r.necessidades = null;
+        r.motivo = 'Oculto (LGPD/TI)';
+        r.regrasAplicadas = null;
+        r.alertas = null;
+      }
+
+      return {
+        ...s,
+        nome: isNominalAllowed ? s.nome : 'Oculto (LGPD)',
+        whatsapp: isNominalAllowed ? s.whatsapp : '(99) 9****-****',
+        result: r,
+      };
+    });
+
+    // Ordenação prioritária: NIVEL_3 primeiro, depois createdAt asc
+    const PRIORITY_RANK: Record<string, number> = {
+      NIVEL_3: 4,
+      PRIORIDADE_AVALIACAO: 4,
+      NIVEL_2: 3,
+      PROCURAR_UBS: 3,
+      NIVEL_1: 2,
+      ATENCAO: 2,
+      EDUCATIVO: 1,
+      INFORMATIVO: 1,
+    };
+
+    sanitized.sort((a, b) => {
+      const pA = PRIORITY_RANK[a.result?.prioridade || a.result?.classificacao || ''] || 0;
+      const pB = PRIORITY_RANK[b.result?.prioridade || b.result?.classificacao || ''] || 0;
+      if (pA !== pB) return pB - pA;
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    });
 
     return NextResponse.json(sanitized);
   } catch (error) {

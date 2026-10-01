@@ -63,7 +63,7 @@ export async function GET(request: Request) {
       filtered = sessions.filter(s => s.result?.classificacao === classificacao);
     }
 
-    // LGPD: mask personal data for non-clinical roles
+    // LGPD: mask personal and clinical data for non-clinical roles ('ti')
     const isNominalAllowed = payload.papel === 'saude' || payload.papel === 'gestor' || payload.papel === 'superadmin';
 
     const exportData = filtered.map(s => {
@@ -72,23 +72,49 @@ export async function GET(request: Request) {
         if (s.result?.alertas) alertas = JSON.parse(s.result.alertas);
       } catch {}
 
+      let necessidadesStr = '';
+      if (s.result?.necessidades) {
+        try {
+          const parsed = JSON.parse(s.result.necessidades);
+          if (Array.isArray(parsed)) {
+            necessidadesStr = parsed.join('|');
+          } else {
+            necessidadesStr = String(s.result.necessidades);
+          }
+        } catch {
+          necessidadesStr = String(s.result.necessidades);
+        }
+      }
+
       return {
         data: s.createdAt.toISOString().split('T')[0],
         hora: s.createdAt.toISOString().split('T')[1]?.substring(0, 5) || '',
         municipio: s.municipality?.nome || 'N/A',
         nome: isNominalAllowed ? (s.nome || 'Anônimo') : 'Oculto (LGPD)',
         bairro: s.bairro || 'Não informado',
+        prioridade: s.result?.prioridade || 'N/A',
+        prazoDias: s.result?.prazoDias !== null && s.result?.prazoDias !== undefined ? s.result.prazoDias : '',
+        necessidades: isNominalAllowed ? necessidadesStr : 'Oculto (LGPD/TI)',
+        motivo: isNominalAllowed ? (s.result?.motivo || '') : 'Oculto (LGPD/TI)',
+        servicoTipo: s.result?.servicoTipo || 'UBS_TERRITORIAL',
+        usouFallback: s.result?.usouFallback ? 'Sim' : 'Não',
+        versaoCatalogo: s.result?.versaoCatalogo || 'v1.0.0',
         classificacao: s.result?.classificacao || 'N/A',
         score: s.result?.score || 0,
         unidadeIndicada: s.result?.unidadeIndicada || 'N/A',
-        alertas: alertas.join('; '),
+        alertas: isNominalAllowed ? alertas.join('; ') : 'Oculto (LGPD/TI)',
         status: s.status,
       };
     });
 
     // Se formato é CSV, retornar com sanitização anti-Formula Injection (CWE-1236)
     if (formato === 'csv') {
-      const headers = ['Data', 'Hora', 'Município', 'Nome', 'Bairro', 'Classificação', 'Score', 'Unidade Indicada', 'Alertas', 'Status'];
+      const headers = [
+        'Data', 'Hora', 'Município', 'Nome', 'Bairro',
+        'Prioridade', 'Prazo (Dias)', 'Necessidades', 'Motivo',
+        'Tipo de Serviço', 'Usou Fallback', 'Versão Catálogo',
+        'Classificação', 'Score', 'Unidade Indicada', 'Alertas', 'Status'
+      ];
       const csvLines = [headers.join(';')];
 
       exportData.forEach(row => {
@@ -98,6 +124,13 @@ export async function GET(request: Request) {
           sanitizeCsvField(row.municipio),
           sanitizeCsvField(row.nome),
           sanitizeCsvField(row.bairro),
+          sanitizeCsvField(row.prioridade),
+          sanitizeCsvField(String(row.prazoDias)),
+          sanitizeCsvField(row.necessidades),
+          sanitizeCsvField(row.motivo),
+          sanitizeCsvField(row.servicoTipo),
+          sanitizeCsvField(row.usouFallback),
+          sanitizeCsvField(row.versaoCatalogo),
           sanitizeCsvField(row.classificacao),
           sanitizeCsvField(row.score),
           sanitizeCsvField(row.unidadeIndicada),

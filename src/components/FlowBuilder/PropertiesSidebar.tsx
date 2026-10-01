@@ -726,54 +726,184 @@ export default function PropertiesSidebar({
         )}
 
         {/* ============================================================
-            3. RULE NODE (REGRAS CLÍNICAS)
+            3. RULE NODE (REGRAS CLÍNICAS V2)
            ============================================================ */}
         {isRule && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {/* Camada Clínica */}
             <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#374151', marginBottom: '6px' }}>NOME DO ALERTA</label>
-              <input 
-                type="text" 
-                value={node.data.alert as string || ''} 
-                onChange={(e) => updateNode({ alert: e.target.value })}
-                style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #D1D5DB', borderRadius: '8px', fontSize: '14px' }} 
-              />
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#374151', marginBottom: '6px' }}>PRIORIDADE</label>
-              <input 
-                type="number" 
-                value={node.data.priority as number || 0} 
-                onChange={(e) => updateNode({ priority: parseInt(e.target.value) || 0 })}
-                style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #D1D5DB', borderRadius: '8px', fontSize: '14px' }} 
-              />
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#374151', marginBottom: '6px' }}>CLASSIFICAÇÃO FINAL</label>
-              <select 
-                value={node.data.classification as string || ''} 
-                onChange={(e) => updateNode({ classification: e.target.value })}
-                style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #D1D5DB', borderRadius: '8px', fontSize: '14px', background: '#fff' }} 
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#374151', marginBottom: '6px' }}>
+                CAMADA CLÍNICA HIERÁRQUICA
+              </label>
+              <select
+                value={node.data.camada === 1 ? '1' : '2'}
+                onChange={(e) => {
+                  const novaCamada = parseInt(e.target.value) as 1 | 2;
+                  if (novaCamada === 1) {
+                    updateNode({
+                      camada: 1,
+                      prioridadeMinima: 'NIVEL_3',
+                      travaPrioridade: true,
+                    });
+                  } else {
+                    updateNode({
+                      camada: 2,
+                      travaPrioridade: false,
+                    });
+                  }
+                }}
+                style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #D1D5DB', borderRadius: '8px', fontSize: '13px', background: '#fff' }}
               >
-                <option value="">(Nenhuma)</option>
-                <option value="PRIORIDADE_AVALIACAO">Prioridade de Avaliação (Vermelho)</option>
-                <option value="ATENCAO">Atenção (Amarelo)</option>
-                <option value="PROCURAR_UBS">Procurar UBS (Azul)</option>
-                <option value="INFORMATIVO">Informativo (Verde)</option>
+                <option value="1">Camada 1 — Alta Prioridade (Trava em Nível 3)</option>
+                <option value="2">Camada 2 — Regras de Perfil e Vigilância</option>
               </select>
             </div>
 
+            {/* Prioridade Mínima */}
             <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#374151', marginBottom: '6px' }}>CONDIÇÃO (Lógica JS)</label>
-              <textarea 
-                value={node.data.condition as string || ''} 
-                onChange={(e) => updateNode({ condition: e.target.value })}
-                rows={4}
-                placeholder="Ex: hasVal('SINAIS_001', 'manchas')"
-                style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #D1D5DB', borderRadius: '8px', fontSize: '13px', fontFamily: 'monospace' }} 
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#374151', marginBottom: '6px' }}>
+                PRIORIDADE ASSISTENCIAL
+              </label>
+              <select
+                value={(node.data.prioridadeMinima as string) || (node.data.camada === 1 ? 'NIVEL_3' : 'NIVEL_2')}
+                disabled={node.data.camada === 1}
+                onChange={(e) => updateNode({ prioridadeMinima: e.target.value })}
+                style={{
+                  width: '100%',
+                  padding: '10px 12px',
+                  border: '1.5px solid #D1D5DB',
+                  borderRadius: '8px',
+                  fontSize: '13px',
+                  background: node.data.camada === 1 ? '#F3F4F6' : '#fff',
+                  cursor: node.data.camada === 1 ? 'not-allowed' : 'pointer',
+                }}
+              >
+                <option value="NIVEL_3">Nível 3 — Prioridade de Avaliação (2 dias)</option>
+                <option value="NIVEL_2">Nível 2 — Avaliação em Breve (10 dias)</option>
+                <option value="NIVEL_1">Nível 1 — Avaliação Programada (30 dias)</option>
+                <option value="NIVEL_0">Nível 0 — Sem Sinal Prioritário</option>
+                <option value="@politicaContato">@politicaContato (Conforme política do município)</option>
+              </select>
+              {node.data.camada === 1 && (
+                <span style={{ fontSize: '11px', color: '#DC2626', display: 'block', marginTop: 4 }}>
+                  🔒 Camada 1 trava obrigatoriamente a prioridade em Nível 3.
+                </span>
+              )}
+            </div>
+
+            {/* Motivo do Relato com Linter de Termos Proibidos */}
+            <div>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#374151', marginBottom: '6px' }}>
+                MOTIVO DO ENCAMINHAMENTO (Frase de Relato)
+              </label>
+              <input
+                type="text"
+                value={(node.data.motivo as string) || (node.data.alert as string) || ''}
+                onChange={(e) => updateNode({ motivo: e.target.value, alert: e.target.value })}
+                placeholder="Ex: Relatou mancha com alteração de sensibilidade"
+                style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #D1D5DB', borderRadius: '8px', fontSize: '13px' }}
               />
+              <span style={{ fontSize: '11px', color: '#6B7280', display: 'block', marginTop: 4 }}>
+                Descreva o sinal relatado pelo cidadão, sem emitir diagnósticos.
+              </span>
+            </div>
+
+            {/* Necessidades de Cuidado (Chips / Seleção) */}
+            <div>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#374151', marginBottom: '6px' }}>
+                NECESSIDADES DE CUIDADO ASSISTENCIAIS
+              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '6px', maxHeight: '160px', overflowY: 'auto', border: '1px solid #E5E7EB', borderRadius: 8, padding: 8, background: '#F9FAFB' }}>
+                {[
+                  { id: 'AVALIACAO_DERMATONEUROLOGICA', label: 'Avaliação Dermatoneurológica' },
+                  { id: 'AVALIACAO_CONTATO', label: 'Avaliação de Contatos' },
+                  { id: 'ACOMPANHAMENTO_TRATAMENTO', label: 'Acompanhamento do Tratamento' },
+                  { id: 'REAVALIACAO_POS_ALTA', label: 'Reavaliação Pós-Alta' },
+                  { id: 'CURATIVO', label: 'Curativo Especializado' },
+                  { id: 'REABILITACAO', label: 'Reabilitação / Fisioterapia' },
+                  { id: 'AVALIACAO_OCULAR', label: 'Avaliação Ocular' },
+                  { id: 'APOIO_PSICOSSOCIAL', label: 'Apoio Psicossocial' },
+                  { id: 'CONTATO_SINTOMATICO', label: 'Contato Sintomático' },
+                ].map(need => {
+                  const currentNeeds: string[] = Array.isArray(node.data.necessidades) ? node.data.necessidades : [];
+                  const checked = currentNeeds.includes(need.id);
+
+                  return (
+                    <label key={need.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '12px', color: '#374151', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          let updated: string[];
+                          if (e.target.checked) {
+                            updated = [...currentNeeds, need.id];
+                          } else {
+                            updated = currentNeeds.filter(n => n !== need.id);
+                          }
+
+                          // Guarda INV-3: se apenas APOIO_PSICOSSOCIAL for selecionado, prioridade deve ser NIVEL_0
+                          if (updated.length === 1 && updated[0] === 'APOIO_PSICOSSOCIAL' && node.data.camada !== 1) {
+                            updateNode({ necessidades: updated, prioridadeMinima: 'NIVEL_0', pesoNaPrioridade: 0 });
+                          } else {
+                            updateNode({ necessidades: updated });
+                          }
+                        }}
+                      />
+                      <span>{need.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Grau de Evidência e Peso */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4B5563', marginBottom: 4 }}>
+                  NÍVEL DE EVIDÊNCIA
+                </label>
+                <select
+                  value={(node.data.evidencia as string) || 'A'}
+                  onChange={(e) => updateNode({ evidencia: e.target.value })}
+                  style={{ width: '100%', padding: '8px 6px', border: '1px solid #D1D5DB', borderRadius: 6, fontSize: '12px', background: '#fff' }}
+                >
+                  <option value="A">Evidência A (PCDT / OMS)</option>
+                  <option value="B">Evidência B (Estudos Clínicos)</option>
+                  <option value="C">Evidência C (Consenso Local)</option>
+                  <option value="A/B">Evidência A/B</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4B5563', marginBottom: 4 }}>
+                  PESO NA PRIORIDADE
+                </label>
+                <select
+                  value={node.data.pesoNaPrioridade === 0 ? '0' : '1'}
+                  onChange={(e) => updateNode({ pesoNaPrioridade: parseInt(e.target.value) || 0 })}
+                  style={{ width: '100%', padding: '8px 6px', border: '1px solid #D1D5DB', borderRadius: 6, fontSize: '12px', background: '#fff' }}
+                >
+                  <option value="1">Ativo (Eleva Prioridade)</option>
+                  <option value="0">Zero (Tag Pura / Psicossocial)</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Condição Lógica AST */}
+            <div>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#374151', marginBottom: '6px' }}>
+                CONDIÇÃO LÓGICA (AST Seguro)
+              </label>
+              <textarea
+                value={(node.data.condition as string) || (node.data.condicao as string) || ''}
+                onChange={(e) => updateNode({ condition: e.target.value, condicao: e.target.value })}
+                rows={3}
+                placeholder="Ex: hasVal('MANCHA_PRESENTE', 'sim') && hasVal('MANCHA_SENSIBILIDADE', 'alterada')"
+                style={{ width: '100%', padding: '8px 10px', border: '1.5px solid #D1D5DB', borderRadius: '8px', fontSize: '12px', fontFamily: 'monospace' }}
+              />
+              <span style={{ fontSize: '10.5px', color: '#6B7280', display: 'block', marginTop: 4 }}>
+                Helpers suportados: <code>hasVal</code>, <code>hasAnyVal</code>, <code>hasAllVal</code>, <code>isUnknown</code>, <code>isAnswered</code>, <code>countVal</code>, <code>inProfile</code>.
+              </span>
             </div>
           </div>
         )}

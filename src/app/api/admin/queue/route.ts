@@ -41,7 +41,7 @@ export async function GET(request: Request) {
       take: 500, // Limite para evitar exaustão de memória
     });
 
-    // LGPD Security: Mascaramento de dados nominais para perfis sem necessidade clínica ('ti')
+    // LGPD Security: Mascaramento de dados nominais e clínicos para perfis sem necessidade médica ('ti')
     const isNominalAllowed = papel === 'saude' || papel === 'gestor' || papel === 'superadmin';
 
     const sanitizedSessions = sessions.map(session => {
@@ -55,6 +55,7 @@ export async function GET(request: Request) {
 
       let alertas: string[] = [];
       let regrasAplicadas: string[] = [];
+      let necessidades: string[] = [];
 
       try {
         if (session.result?.alertas) alertas = JSON.parse(session.result.alertas);
@@ -62,6 +63,10 @@ export async function GET(request: Request) {
 
       try {
         if (session.result?.regrasAplicadas) regrasAplicadas = JSON.parse(session.result.regrasAplicadas);
+      } catch {}
+
+      try {
+        if (session.result?.necessidades) necessidades = JSON.parse(session.result.necessidades);
       } catch {}
 
       return {
@@ -77,12 +82,42 @@ export async function GET(request: Request) {
           ? {
               score: session.result.score,
               classificacao: session.result.classificacao,
+              prioridade: session.result.prioridade,
+              motivo: isNominalAllowed ? session.result.motivo : 'Oculto (LGPD/TI)',
+              prazoDias: session.result.prazoDias,
+              necessidades: isNominalAllowed ? necessidades : [],
+              servicoTipo: session.result.servicoTipo,
+              usouFallback: session.result.usouFallback,
+              falhaSeguraAtiva: session.result.falhaSeguraAtiva,
+              camadaDecisora: session.result.camadaDecisora,
+              scoreOrdinal: session.result.scoreOrdinal,
+              versaoCatalogo: session.result.versaoCatalogo,
+              versaoQuestionario: session.result.versaoQuestionario,
               unidadeIndicada: session.result.unidadeIndicada,
-              alertas,
-              regrasAplicadas,
+              alertas: isNominalAllowed ? alertas : [],
+              regrasAplicadas: isNominalAllowed ? regrasAplicadas : [],
             }
           : null,
       };
+    });
+
+    // Ordenação prioritária (Fase 10.1): Prioridade desc (NIVEL_3 primeiro), depois createdAt asc (mais antigo primeiro)
+    const PRIORITY_RANK: Record<string, number> = {
+      NIVEL_3: 4,
+      PRIORIDADE_AVALIACAO: 4,
+      NIVEL_2: 3,
+      PROCURAR_UBS: 3,
+      NIVEL_1: 2,
+      ATENCAO: 2,
+      EDUCATIVO: 1,
+      INFORMATIVO: 1,
+    };
+
+    sanitizedSessions.sort((a, b) => {
+      const pA = PRIORITY_RANK[a.result?.prioridade || a.result?.classificacao || ''] || 0;
+      const pB = PRIORITY_RANK[b.result?.prioridade || b.result?.classificacao || ''] || 0;
+      if (pA !== pB) return pB - pA;
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
     });
 
     // LGPD compliance: audit log de acesso nominal

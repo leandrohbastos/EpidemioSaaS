@@ -1,16 +1,124 @@
 /**
- * Safe Clinical Rule Evaluator
+ * Safe Clinical Rule Evaluator (Motor AST v2)
  * Avaliador seguro de regras clínicas sem uso de eval() ou new Function()
  * Elimina 100% o risco de Remote Code Execution (RCE) na engine de triagem.
+ *
+ * Conforme especificado na Fase 3 do plano de implementação v2:
+ * "Novas funções são adicionadas como novos substituidores, executados ANTES
+ * da validação de caracteres. A validação de caracteres NUNCA é afrouxada."
  */
 
-type ResponsesMap = Record<string, string | string[]>;
+export class RuleEngineError extends Error {
+  code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'RuleEngineError';
+    this.code = code;
+  }
+}
+
+export type ResolverCtx = {
+  responses: Record<string, string | string[] | null | undefined>;
+  profile?: string;
+  faixaEtaria?: string | null;
+  ordinals?: Record<string, number>;
+};
+
+function asArray(val: string | string[] | null | undefined): string[] {
+  if (val === null || val === undefined) return [];
+  if (Array.isArray(val)) return val;
+  return [val];
+}
+
+function parseLiteralList(raw: string): string[] {
+  return raw
+    .split(',')
+    .map(s => s.trim().replace(/^["']|["']$/g, ''))
+    .filter(Boolean);
+}
+
+function compareNum(a: number, op: string, b: number): boolean {
+  switch (op) {
+    case '>=': return a >= b;
+    case '<=': return a <= b;
+    case '>':  return a > b;
+    case '<':  return a < b;
+    case '==': return a === b;
+    default:   return false;
+  }
+}
 
 /**
- * Avaliador de expressões booleanas puras (true, false, &&, ||, !, parênteses)
+ * Cada entrada: regex de captura estrito + função de resolução determinística para boolean.
+ * Padrões com nomes de campo em caixa alta e valores padronizados.
  */
-function evaluatePureBoolean(expr: string): boolean {
-  // Tokeniza a expressão sanitizada
+const RESOLVERS: Array<{ re: RegExp; fn: (m: RegExpExecArray, c: ResolverCtx) => boolean }> = [
+  {
+    // hasVal("CAMPO", "VALOR")
+    re: /hasVal\(\s*"([A-Z0-9_]{1,64})"\s*,\s*"([a-z0-9_]{1,64})"\s*\)/g,
+    fn: (m, c) => asArray(c.responses[m[1]]).includes(m[2]),
+  },
+  {
+    // hasAnyVal("CAMPO", ["A", "B"])
+    re: /hasAnyVal\(\s*"([A-Z0-9_]{1,64})"\s*,\s*\[((?:"[a-z0-9_]{1,64}"\s*,?\s*)+)\]\s*\)/g,
+    fn: (m, c) => {
+      const vals = parseLiteralList(m[2]);
+      const got = asArray(c.responses[m[1]]);
+      return vals.some(v => got.includes(v));
+    },
+  },
+  {
+    // hasAllVal("CAMPO", ["A", "B"])
+    re: /hasAllVal\(\s*"([A-Z0-9_]{1,64})"\s*,\s*\[((?:"[a-z0-9_]{1,64}"\s*,?\s*)+)\]\s*\)/g,
+    fn: (m, c) => {
+      const vals = parseLiteralList(m[2]);
+      const got = asArray(c.responses[m[1]]);
+      return vals.every(v => got.includes(v));
+    },
+  },
+  {
+    // isUnknown("CAMPO") -> null ou 'nao_sei'
+    re: /isUnknown\(\s*"([A-Z0-9_]{1,64})"\s*\)/g,
+    fn: (m, c) => {
+      const v = c.responses[m[1]];
+      if (v === null || v === undefined) return true;
+      return asArray(v).includes('nao_sei');
+    },
+  },
+  {
+    // isAnswered("CAMPO")
+    re: /isAnswered\(\s*"([A-Z0-9_]{1,64})"\s*\)/g,
+    fn: (m, c) => asArray(c.responses[m[1]]).length > 0,
+  },
+  {
+    // countVal("CAMPO", ">=", 2)
+    re: /countVal\(\s*"([A-Z0-9_]{1,64})"\s*,\s*"(>=|<=|>|<|==)"\s*,\s*(\d{1,2})\s*\)/g,
+    fn: (m, c) => compareNum(asArray(c.responses[m[1]]).length, m[2], Number(m[3])),
+  },
+  {
+    // inProfile("SUSPEITO" | "CONTATO" | "PESSOA_ACOMETIDA")
+    re: /inProfile\(\s*"(SUSPEITO|CONTATO|PESSOA_ACOMETIDA)"\s*\)/g,
+    fn: (m, c) => c.profile === m[1],
+  },
+  {
+    // inAge("menor_15" | "15_59" | "60_mais")
+    re: /inAge\(\s*"(menor_15|15_59|60_mais)"\s*\)/g,
+    fn: (m, c) => c.faixaEtaria === m[1],
+  },
+  {
+    // ordinalAtLeast("CAMPO", 2)
+    re: /ordinalAtLeast\(\s*"([A-Z0-9_]{1,64})"\s*,\s*([0-3])\s*\)/g,
+    fn: (m, c) => ((c.ordinals && c.ordinals[m[1]]) ?? 0) >= Number(m[2]),
+  },
+];
+
+/** Alfabeto estrito permitido após substituições: apenas booleanos e operadores lógicos */
+const ALFABETO_SEGURO = /^[\s()!&|truefals]*$/;
+
+/**
+ * Parser recursivo descendente de expressões booleanas puras
+ */
+function parseBooleanExpression(expr: string): boolean {
   const tokens = expr.match(/(true|false|&&|\|\||!|\(|\))/g) || [];
   let index = 0;
 
@@ -21,17 +129,10 @@ function evaluatePureBoolean(expr: string): boolean {
   function consume(expected?: string): string {
     const token = tokens[index++];
     if (expected && token !== expected) {
-      throw new Error(`Esperado '${expected}' mas recebido '${token}'`);
+      throw new RuleEngineError('PARSER_ERROR', `Esperado '${expected}' mas recebido '${token}'`);
     }
     return token;
   }
-
-  // Grammar:
-  // Expr   := OrExpr
-  // OrExpr := AndExpr ('||' AndExpr)*
-  // AndExpr:= NotExpr ('&&' NotExpr)*
-  // NotExpr:= '!' NotExpr | Primary
-  // Primary:= 'true' | 'false' | '(' Expr ')'
 
   function parseExpr(): boolean {
     return parseOr();
@@ -81,64 +182,57 @@ function evaluatePureBoolean(expr: string): boolean {
       consume(')');
       return result;
     }
-    throw new Error(`Token inesperado: ${token}`);
+    throw new RuleEngineError('PARSER_ERROR', `Token inesperado na gramática booleana: ${token}`);
   }
 
   const result = parseExpr();
   if (index < tokens.length) {
-    throw new Error(`Tokens residuais não processados: ${tokens.slice(index).join(' ')}`);
+    throw new RuleEngineError('PARSER_ERROR', `Tokens residuais não processados: ${tokens.slice(index).join(' ')}`);
   }
   return result;
 }
 
 /**
- * Avalia com total segurança a condição de uma regra de triagem clínica
+ * Avalia com segurança total a condição clínica, substituindo helpers por true/false
+ * e validando estritamente os caracteres restantes contra RCE.
  */
-export function evaluateSafeCondition(condition: string, responses: ResponsesMap): boolean {
-  if (!condition || typeof condition !== 'string') return false;
+export function evaluateCondition(expr: string, ctx: ResolverCtx): boolean {
+  if (typeof expr !== 'string' || expr.trim().length === 0 || expr.length > 1000) {
+    throw new RuleEngineError('EXPR_INVALIDA', 'Expressão ausente ou longa demais (> 1000 caracteres)');
+  }
 
-  const hasVal = (fid: string, checkVal: string): boolean => {
-    const v = responses[fid];
-    if (Array.isArray(v)) return v.includes(checkVal);
-    return v === checkVal;
-  };
+  let s = expr;
+  for (const { re, fn } of RESOLVERS) {
+    // Reseta o estado do regex global
+    re.lastIndex = 0;
+    s = s.replace(re, (...args) => {
+      const matchArray = args as unknown as RegExpExecArray;
+      return fn(matchArray, ctx) ? 'true' : 'false';
+    });
+  }
 
-  const hasAnyVal = (fid: string, checkVals: string[]): boolean => {
-    const v = responses[fid];
-    if (Array.isArray(v)) return v.some(x => checkVals.includes(x));
-    return checkVals.includes(v || '');
-  };
+  // ⛔ BARREIRA DE SEGURANÇA. Se sobrou qualquer caractere fora do alfabeto seguro, aborta imediatamente
+  if (!ALFABETO_SEGURO.test(s)) {
+    throw new RuleEngineError('EXPR_NAO_SANITIZADA', `Caractere ou função não autorizada após substituição: ${expr}`);
+  }
 
+  return parseBooleanExpression(s);
+}
+
+/**
+ * Wrapper de compatibilidade regressiva para o motor v1
+ */
+export function evaluateSafeCondition(
+  condition: string,
+  responses: Record<string, string | string[] | null | undefined>
+): boolean {
   try {
-    let processed = condition;
-
-    // 1. Substitui chamadas hasVal("FIELD", "VAL") pelo valor booleano
-    processed = processed.replace(
-      /hasVal\(\s*["']([^"']+)["']\s*,\s*["']([^"']+)["']\s*\)/g,
-      (_, field, val) => (hasVal(field, val) ? 'true' : 'false')
-    );
-
-    // 2. Substitui chamadas hasAnyVal("FIELD", ["A", "B"]) pelo valor booleano
-    processed = processed.replace(
-      /hasAnyVal\(\s*["']([^"']+)["']\s*,\s*\[([^\]]*)\]\s*\)/g,
-      (_, field, arrayContent) => {
-        const items = arrayContent
-          .split(',')
-          .map((s: string) => s.trim().replace(/^["']|["']$/g, ''))
-          .filter(Boolean);
-        return hasAnyVal(field, items) ? 'true' : 'false';
-      }
-    );
-
-    // 3. Validação de segurança: apenas tokens booleanos são permitidos
-    const stripped = processed.replace(/\b(true|false)\b/g, '').replace(/[\s&|!()]/g, '');
-    if (stripped.length > 0) {
-      console.warn('[Security RuleEngine] Condição contém caracteres ou funções não autorizadas:', condition);
-      return false;
-    }
-
-    // 4. Avalia a expressão booleana pura usando o parser AST seguro
-    return evaluatePureBoolean(processed);
+    return evaluateCondition(condition, {
+      responses,
+      profile: '',
+      faixaEtaria: null,
+      ordinals: {},
+    });
   } catch (err) {
     console.error('[Security RuleEngine] Erro ao avaliar regra de forma segura:', err);
     return false;

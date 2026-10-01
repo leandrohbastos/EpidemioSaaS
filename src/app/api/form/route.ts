@@ -122,9 +122,11 @@ export async function GET(request: Request) {
         },
       },
       workspaceId: currentWorkspaceId,
+      motorVersao: (workspaceSlug ? (configFormulario?.motorVersao || municipality.motorVersao) : municipality.motorVersao) || 'v1',
+      patologia: configFormulario?.patologia || 'hanseniase',
       ...configFormulario,
       privacyAndConsent: {
-        mainText: 'Suas respostas serão usadas para mostrar uma orientação de saúde e ajudar o município a planejar ações, sempre com segurança. Relatórios aparecem em números agrupados, sem mostrar seu nome. Este APP não dá diagnóstico.',
+        mainText: 'Suas respostas serão usadas para identificar necessidades de cuidado, apresentar uma orientação de saúde preventiva e ajudar o município a planejar ações, sempre com segurança e sigilo. Relatórios aparecem em números agrupados, sem mostrar seu nome. Este aplicativo não dá diagnóstico.',
         mainAcceptLabel: 'Aceito e quero ver minha orientação',
         optionalWhatsappLabel: 'A equipe de saúde pode falar comigo pelo WhatsApp',
         sendBeforeConsent: false,

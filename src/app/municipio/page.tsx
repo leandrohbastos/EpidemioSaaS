@@ -58,6 +58,17 @@ interface TriageSession {
     unidadeIndicada: string;
     alertas: string;
     regrasAplicadas?: string;
+    prioridade?: 'NIVEL_3' | 'NIVEL_2' | 'NIVEL_1' | 'EDUCATIVO' | string;
+    motivo?: string;
+    prazoDias?: number;
+    necessidades?: string[] | string;
+    servicoTipo?: string;
+    usouFallback?: boolean;
+    falhaSeguraAtiva?: boolean;
+    camadaDecisora?: number;
+    scoreOrdinal?: number;
+    versaoCatalogo?: string;
+    versaoQuestionario?: string;
   } | null;
 }
 
@@ -292,12 +303,48 @@ export default function MunicipioPage() {
     };
   };
 
+  const getDeadlineStatus = (createdAtStr: string, prazoDias?: number) => {
+    if (prazoDias === undefined || prazoDias === null) return null;
+    const created = new Date(createdAtStr).getTime();
+    const deadline = created + prazoDias * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const diffHours = Math.round((deadline - now) / (1000 * 60 * 60));
+    const diffDays = Math.ceil((deadline - now) / (1000 * 60 * 60 * 24));
+
+    if (diffHours < 0) {
+      const overdueDays = Math.abs(diffDays);
+      return {
+        text: overdueDays <= 1 ? 'Atrasado há 1 dia' : `Atrasado há ${overdueDays} dias`,
+        color: '#DC2626',
+        isOverdue: true,
+      };
+    } else if (diffDays === 0) {
+      return {
+        text: 'Vence hoje!',
+        color: '#EA580C',
+        isOverdue: false,
+      };
+    } else if (diffDays === 1) {
+      return {
+        text: 'Vence em 1 dia',
+        color: '#D97706',
+        isOverdue: false,
+      };
+    } else {
+      return {
+        text: `Vence em ${diffDays} dias`,
+        color: '#4B5563',
+        isOverdue: false,
+      };
+    }
+  };
+
   const calculateStats = (data: TriageSession[]) => {
     const today = new Date().toISOString().split('T')[0];
     const s = {
       total: data.length,
       hoje: data.filter(x => x.createdAt.startsWith(today)).length,
-      prioritarios: data.filter(x => x.result?.classificacao === 'PRIORIDADE_AVALIACAO').length,
+      prioritarios: data.filter(x => x.result?.prioridade === 'NIVEL_3' || x.result?.classificacao === 'PRIORIDADE_AVALIACAO').length,
       classificacoes: { INFORMATIVO: 0, ATENCAO: 0, PROCURAR_UBS: 0, PRIORIDADE_AVALIACAO: 0 }
     };
 
@@ -611,11 +658,11 @@ export default function MunicipioPage() {
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Data/Hora</th>
+                    <th>Prioridade & Prazo</th>
                     <th>Cidadão</th>
                     <th>WhatsApp / Contato</th>
                     <th>Bairro</th>
-                    <th>Classificação</th>
+                    <th>Necessidades de Cuidado</th>
                     <th>Status</th>
                     <th style={{ textAlign: 'center' }}>Ações</th>
                   </tr>
@@ -624,15 +671,59 @@ export default function MunicipioPage() {
                   {sessions.length === 0 ? (
                     <tr><td colSpan={7} style={{ textAlign: 'center', color: '#9CA3AF', padding: 40 }}>Nenhuma triagem registrada.</td></tr>
                   ) : (
-                    sessions.slice(0, 15).map(s => (
+                    sessions.slice(0, 30).map(s => {
+                      const deadline = getDeadlineStatus(s.createdAt, s.result?.prazoDias);
+                      let parsedNec: string[] = [];
+                      if (s.result?.necessidades) {
+                        try {
+                          parsedNec = typeof s.result.necessidades === 'string' ? JSON.parse(s.result.necessidades) : s.result.necessidades;
+                        } catch {
+                          if (typeof s.result.necessidades === 'string') parsedNec = s.result.necessidades.split('|');
+                        }
+                      }
+
+                      return (
                       <tr 
                         key={s.id}
                         onClick={() => setSelectedSession(s)}
                         style={{ cursor: 'pointer', transition: 'background-color 0.15s ease' }}
                         title="Clique para abrir a ficha completa do paciente"
                       >
-                        <td style={{ color: '#6B7280', fontSize: '13px' }}>{new Date(s.createdAt).toLocaleString('pt-BR')}</td>
-                        <td style={{ fontWeight: 600, color: '#111827' }}>{s.nome || 'Anônimo'}</td>
+                        <td>
+                          {s.result?.prioridade ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                              <span style={{
+                                display: 'inline-block',
+                                width: 'fit-content',
+                                padding: '3px 8px',
+                                borderRadius: 6,
+                                fontSize: 11,
+                                fontWeight: 800,
+                                textTransform: 'uppercase',
+                                background: s.result.prioridade === 'NIVEL_3' ? '#FEE2E2' : s.result.prioridade === 'NIVEL_2' ? '#FEF3C7' : s.result.prioridade === 'NIVEL_1' ? '#DCFCE7' : '#EFF6FF',
+                                color: s.result.prioridade === 'NIVEL_3' ? '#991B1B' : s.result.prioridade === 'NIVEL_2' ? '#92400E' : s.result.prioridade === 'NIVEL_1' ? '#166534' : '#1E40AF',
+                                border: `1px solid ${s.result.prioridade === 'NIVEL_3' ? '#FCA5A5' : s.result.prioridade === 'NIVEL_2' ? '#FDE68A' : s.result.prioridade === 'NIVEL_1' ? '#BBF7D0' : '#BFDBFE'}`,
+                              }}>
+                                {s.result.prioridade === 'NIVEL_3' ? '🚨 Nível 3 (Alta)' : s.result.prioridade === 'NIVEL_2' ? '⚠️ Nível 2 (10d)' : s.result.prioridade === 'NIVEL_1' ? '✅ Nível 1 (30d)' : '💡 Educativo'}
+                              </span>
+                              {deadline && (
+                                <span style={{ fontSize: 11, fontWeight: 700, color: deadline.color }}>
+                                  ⏱️ {deadline.text}
+                                </span>
+                              )}
+                            </div>
+                          ) : s.result?.classificacao ? (
+                            <span className={`badge ${s.result.classificacao === 'PRIORIDADE_AVALIACAO' ? 'badge-prioridade' : s.result.classificacao === 'PROCURAR_UBS' ? 'badge-ubs' : s.result.classificacao === 'ATENCAO' ? 'badge-atencao' : 'badge-info'}`}>
+                              {s.result.classificacao.replace('_', ' ')}
+                            </span>
+                          ) : (
+                            <span className="badge badge-gray">Não concluído</span>
+                          )}
+                        </td>
+                        <td style={{ fontWeight: 600, color: '#111827' }}>
+                          <div>{s.nome || 'Anônimo'}</div>
+                          <div style={{ fontSize: 11, color: '#9CA3AF', fontWeight: 400 }}>{new Date(s.createdAt).toLocaleString('pt-BR')}</div>
+                        </td>
                         <td>
                           {s.whatsapp ? (
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#15803D', fontWeight: 600, fontSize: '12px' }}>
@@ -644,13 +735,26 @@ export default function MunicipioPage() {
                         </td>
                         <td>{s.bairro || '—'}</td>
                         <td>
-                          {s.result ? (
-                            <span className={`badge ${s.result.classificacao === 'PRIORIDADE_AVALIACAO' ? 'badge-prioridade' : s.result.classificacao === 'PROCURAR_UBS' ? 'badge-ubs' : s.result.classificacao === 'ATENCAO' ? 'badge-atencao' : 'badge-info'}`}>
-                              {s.result.classificacao.replace('_', ' ')}
-                            </span>
-                          ) : (
-                            <span className="badge badge-gray">Não concluído</span>
-                          )}
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, maxWidth: 260 }}>
+                            {parsedNec.slice(0, 3).map((nec, idx) => (
+                              <span key={idx} style={{ fontSize: 10.5, fontWeight: 600, background: '#EFF6FF', color: '#1E40AF', padding: '2px 6px', borderRadius: 4, border: '1px solid #BFDBFE' }}>
+                                {nec.replace(/_/g, ' ')}
+                              </span>
+                            ))}
+                            {parsedNec.length > 3 && (
+                              <span style={{ fontSize: 10, color: '#6B7280' }}>+{parsedNec.length - 3}</span>
+                            )}
+                            {s.result?.usouFallback && (
+                              <span style={{ fontSize: 10.5, fontWeight: 700, background: '#FFFBEB', color: '#B45309', padding: '2px 6px', borderRadius: 4, border: '1px solid #FCD34D' }}>
+                                Fallback UBS
+                              </span>
+                            )}
+                            {s.result?.falhaSeguraAtiva && (
+                              <span style={{ fontSize: 10.5, fontWeight: 700, background: '#F3E8FF', color: '#6B21A8', padding: '2px 6px', borderRadius: 4, border: '1px solid #D8B4FE' }}>
+                                Falha Segura
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td>
                           <span className={`badge ${s.status === 'finalizado' ? 'badge-green' : 'badge-gray'}`}>
@@ -681,7 +785,8 @@ export default function MunicipioPage() {
                           </button>
                         </td>
                       </tr>
-                    ))
+                    );
+                    })
                   )}
                 </tbody>
               </table>
@@ -961,13 +1066,13 @@ export default function MunicipioPage() {
             {/* Conteúdo com Scroll */}
             <div style={{ padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
               
-              {/* Banner de Classificação de Risco */}
+              {/* Banner de Classificação de Risco / Prioridade v2 */}
               {selectedSession.result ? (
                 <div style={{
                   padding: '16px 20px',
                   borderRadius: '12px',
-                  background: selectedSession.result.classificacao === 'PRIORIDADE_AVALIACAO' ? '#FEF2F2' : selectedSession.result.classificacao === 'PROCURAR_UBS' ? '#EFF6FF' : '#F0FDF4',
-                  border: `1.5px solid ${selectedSession.result.classificacao === 'PRIORIDADE_AVALIACAO' ? '#FCA5A5' : selectedSession.result.classificacao === 'PROCURAR_UBS' ? '#BFDBFE' : '#BBF7D0'}`,
+                  background: selectedSession.result.prioridade === 'NIVEL_3' || selectedSession.result.classificacao === 'PRIORIDADE_AVALIACAO' ? '#FEF2F2' : selectedSession.result.prioridade === 'NIVEL_2' || selectedSession.result.classificacao === 'PROCURAR_UBS' ? '#FEF3C7' : '#F0FDF4',
+                  border: `1.5px solid ${selectedSession.result.prioridade === 'NIVEL_3' || selectedSession.result.classificacao === 'PRIORIDADE_AVALIACAO' ? '#FCA5A5' : selectedSession.result.prioridade === 'NIVEL_2' || selectedSession.result.classificacao === 'PROCURAR_UBS' ? '#FDE68A' : '#BBF7D0'}`,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -976,25 +1081,124 @@ export default function MunicipioPage() {
                 }}>
                   <div>
                     <span style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px', color: '#6B7280' }}>
-                      Classificação Clínica de Triagem
+                      {selectedSession.result.prioridade ? 'Prioridade Clínica de Atendimento (Motor v2)' : 'Classificação Clínica de Triagem (v1)'}
                     </span>
                     <h3 style={{
                       margin: '4px 0 0 0',
                       fontSize: '18px',
                       fontWeight: 800,
-                      color: selectedSession.result.classificacao === 'PRIORIDADE_AVALIACAO' ? '#DC2626' : selectedSession.result.classificacao === 'PROCURAR_UBS' ? '#2563EB' : '#16A34A'
+                      color: selectedSession.result.prioridade === 'NIVEL_3' || selectedSession.result.classificacao === 'PRIORIDADE_AVALIACAO' ? '#DC2626' : selectedSession.result.prioridade === 'NIVEL_2' || selectedSession.result.classificacao === 'PROCURAR_UBS' ? '#B45309' : '#16A34A'
                     }}>
-                      {selectedSession.result.classificacao.replace('_', ' ')}
+                      {selectedSession.result.prioridade
+                        ? `${selectedSession.result.prioridade} • Prazo: ${selectedSession.result.prazoDias ?? '—'} dias`
+                        : selectedSession.result.classificacao.replace('_', ' ')}
                     </h3>
                   </div>
                   <div style={{ textAlign: 'right' }}>
-                    <span style={{ fontSize: '11px', color: '#6B7280', fontWeight: 600 }}>Score de Risco</span>
+                    <span style={{ fontSize: '11px', color: '#6B7280', fontWeight: 600 }}>
+                      {selectedSession.result.scoreOrdinal !== undefined ? 'Score Ordinal' : 'Score de Risco'}
+                    </span>
                     <div style={{ fontSize: '22px', fontWeight: 800, color: '#111827' }}>
-                      {selectedSession.result.score} <span style={{ fontSize: '13px', fontWeight: 500, color: '#6B7280' }}>pts</span>
+                      {selectedSession.result.scoreOrdinal !== undefined ? selectedSession.result.scoreOrdinal : selectedSession.result.score} <span style={{ fontSize: '13px', fontWeight: 500, color: '#6B7280' }}>pts</span>
                     </div>
                   </div>
                 </div>
               ) : null}
+
+              {/* Bloco 'Como o sistema decidiu' (Fase 10.2 — Transparência Clínica) */}
+              <div style={{
+                background: '#F0FDF4',
+                border: '1.5px solid #86EFAC',
+                borderRadius: '12px',
+                padding: '16px 20px',
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 6 }}>
+                  <h4 style={{ margin: 0, fontSize: '13.5px', fontWeight: 800, color: '#166534', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    🧠 Como o sistema decidiu (Transparência Clínica v2)
+                  </h4>
+                  {selectedSession.result?.versaoCatalogo && (
+                    <span style={{ fontSize: '11px', background: '#DCFCE7', color: '#15803D', padding: '3px 8px', borderRadius: '6px', fontWeight: 700 }}>
+                      Catálogo {selectedSession.result.versaoCatalogo} • Questionário {selectedSession.result.versaoQuestionario || '2.0.0'}
+                    </span>
+                  )}
+                </div>
+
+                {!selectedSession.result?.prioridade ? (
+                  <div style={{ padding: '8px 12px', background: '#FEF3C7', border: '1px solid #FDE68A', borderRadius: 6, color: '#92400E', fontSize: 13 }}>
+                    ℹ️ Esta triagem foi avaliada pelo motor legado (v1) anterior à implantação do Motor Clínico v2.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' }}>
+                      <div style={{ background: '#fff', padding: '8px 12px', borderRadius: 8, border: '1px solid #BBF7D0' }}>
+                        <span style={{ fontSize: '11px', color: '#15803D', fontWeight: 600, display: 'block' }}>Prioridade & Prazo</span>
+                        <strong style={{ fontSize: '14px', color: '#111827' }}>
+                          {selectedSession.result.prioridade} ({selectedSession.result.prazoDias ?? '—'} dias)
+                        </strong>
+                      </div>
+                      <div style={{ background: '#fff', padding: '8px 12px', borderRadius: 8, border: '1px solid #BBF7D0' }}>
+                        <span style={{ fontSize: '11px', color: '#15803D', fontWeight: 600, display: 'block' }}>Camada Decisora</span>
+                        <strong style={{ fontSize: '14px', color: '#111827' }}>
+                          {selectedSession.result.camadaDecisora === 1 ? 'Camada 1 (Regra Crítica)' :
+                           selectedSession.result.camadaDecisora === 2 ? 'Camada 2 (Perfil Clínico)' :
+                           selectedSession.result.camadaDecisora === 3 ? `Camada 3 (Ordinal: ${selectedSession.result.scoreOrdinal ?? 0} pts)` :
+                           selectedSession.result.camadaDecisora === 4 ? 'Camada 4 (Consolidação)' : 'Padrão'}
+                        </strong>
+                      </div>
+                      <div style={{ background: '#fff', padding: '8px 12px', borderRadius: 8, border: '1px solid #BBF7D0' }}>
+                        <span style={{ fontSize: '11px', color: '#15803D', fontWeight: 600, display: 'block' }}>Tipo de Serviço SUS</span>
+                        <strong style={{ fontSize: '14px', color: '#111827' }}>
+                          {selectedSession.result.servicoTipo || 'UBS Territorial'} {selectedSession.result.usouFallback ? '(Fallback Ativado)' : ''}
+                        </strong>
+                      </div>
+                    </div>
+
+                    {selectedSession.result.motivo && (
+                      <div style={{ background: '#fff', padding: '10px 14px', borderRadius: 8, border: '1px solid #BBF7D0' }}>
+                        <span style={{ fontSize: '11px', color: '#15803D', fontWeight: 600, display: 'block' }}>Motivo Clínico da Decisão:</span>
+                        <span style={{ fontSize: '13px', color: '#1F2937', fontWeight: 600 }}>{selectedSession.result.motivo}</span>
+                      </div>
+                    )}
+
+                    {selectedSession.result.falhaSeguraAtiva && (
+                      <div style={{ background: '#FEF2F2', padding: '8px 12px', borderRadius: 8, border: '1px solid #FCA5A5', color: '#991B1B', fontSize: 13 }}>
+                        ⚠️ <strong>Modo de Falha Segura Ativo:</strong> Campos críticos estavam indeterminados ou incompletos. Prioridade elevada defensivamente para garantir atendimento presencial.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Necessidades de Cuidado (Fase 10.1) */}
+              {selectedSession.result?.necessidades && (
+                <div>
+                  <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: 700, color: '#1E40AF', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                    Necessidades de Cuidado Identificadas
+                  </h4>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    {(() => {
+                      let arr: string[] = [];
+                      try {
+                        arr = typeof selectedSession.result.necessidades === 'string'
+                          ? JSON.parse(selectedSession.result.necessidades)
+                          : (selectedSession.result.necessidades || []);
+                      } catch {
+                        if (typeof selectedSession.result.necessidades === 'string') {
+                          arr = selectedSession.result.necessidades.split('|');
+                        }
+                      }
+                      if (!Array.isArray(arr) || arr.length === 0) {
+                        return <span style={{ color: '#6B7280', fontSize: '13px' }}>Nenhuma necessidade específica registrada.</span>;
+                      }
+                      return arr.map((nec: string, i: number) => (
+                        <span key={i} style={{ background: '#EFF6FF', border: '1px solid #93C5FD', color: '#1D4ED8', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 700 }}>
+                          🩺 {nec.replace(/_/g, ' ')}
+                        </span>
+                      ));
+                    })()}
+                  </div>
+                </div>
+              )}
 
               {/* Bloco de Identificação e Contato */}
               <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '16px 20px' }}>

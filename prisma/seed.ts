@@ -11,6 +11,7 @@ async function main() {
     where: { slug: 'arari' },
     update: {
       ativo: true,
+      motorVersao: 'shadow',
     },
     create: {
       nome: 'Arari',
@@ -19,11 +20,12 @@ async function main() {
       corPrincipal: '#2E7D5B',
       corSecundaria: '#D98E6A',
       ativo: true,
+      motorVersao: 'shadow',
       configFormulario: defaultFormConfig,
     },
   });
 
-  console.log('✅ Município Arari sincronizado.');
+  console.log('✅ Município Arari sincronizado em modo shadow (Motor v2).');
 
   // 2. Garantir Workspaces modelo para Arari
   const existingWorkspaces = await prisma.formWorkspace.count({ where: { municipalityId: arari.id } });
@@ -35,6 +37,10 @@ async function main() {
           nome: 'Triagem Hanseníase',
           slug: 'triagem',
           tipo: 'formulario',
+          patologia: 'hanseniase',
+          motorVersao: 'shadow',
+          versaoQuestionario: '2.0.0',
+          versaoCatalogo: '2.0.0',
           configFormulario: defaultFormConfig,
           configRegras: defaultFormConfig.rules || [],
         },
@@ -48,10 +54,10 @@ async function main() {
         },
       ],
     });
-    console.log('✅ Workspaces modelo criados (Triagem + Quiz).');
+    console.log('✅ Workspaces modelo criados (Triagem Hanseníase v2 + Quiz).');
   }
 
-  // 3. Garantir Unidades de Saúde de Arari (Mock inicial se não existirem)
+  // 3. Garantir Unidades de Saúde de Arari (Com capacidades v2 e fallback)
   const existingUnits = await prisma.healthUnit.count({ where: { municipalityId: arari.id } });
   if (existingUnits === 0) {
     await prisma.healthUnit.createMany({
@@ -66,6 +72,9 @@ async function main() {
           lng: -44.7891,
           horario: 'Seg a Sex, 07:00 às 17:00',
           telefone: '(98) 98765-4321',
+          ativo: true,
+          ehFallback: false,
+          capacidades: ['AVALIACAO_DERMATONEUROLOGICA', 'NOTIFICACAO_SINAN', 'EXAME_CONTATOS'],
         },
         {
           municipalityId: arari.id,
@@ -77,6 +86,17 @@ async function main() {
           lng: -44.7874,
           horario: 'Seg a Sex, 07:00 às 19:00',
           telefone: '(98) 98765-4322',
+          ativo: true,
+          ehFallback: true,
+          capacidades: [
+            'AVALIACAO_DERMATONEUROLOGICA',
+            'CURATIVO',
+            'REABILITACAO_FISICA',
+            'APOIO_PSICOSSOCIAL',
+            'DIAGNOSTICO_DIFERENCIAL',
+            'NOTIFICACAO_SINAN',
+            'EXAME_CONTATOS',
+          ],
         },
         {
           municipalityId: arari.id,
@@ -88,10 +108,13 @@ async function main() {
           lng: -44.7952,
           horario: 'Seg a Sex, 08:00 às 14:00',
           telefone: '(98) 98765-4323',
+          ativo: true,
+          ehFallback: false,
+          capacidades: ['EXAME_CONTATOS'],
         },
       ],
     });
-    console.log('✅ Unidades de Saúde criadas.');
+    console.log('✅ Unidades de Saúde criadas com capacidades clínicas e fallback.');
   }
 
   // 4. Garantir Origens de QR Code

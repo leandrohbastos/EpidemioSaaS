@@ -7,6 +7,25 @@ generator client {
   provider = "prisma-client-js"
 }
 
+enum TriagePriority {
+  NIVEL_0
+  NIVEL_1
+  NIVEL_2
+  NIVEL_3
+}
+
+enum TriageProfile {
+  SUSPEITO
+  CONTATO
+  PESSOA_ACOMETIDA
+}
+
+enum EngineMode {
+  v1
+  shadow
+  v2
+}
+
 model Municipality {
   id             String            @id @default(uuid())
   nome           String
@@ -21,6 +40,9 @@ model Municipality {
   ativo          Boolean           @default(true)
   configFormulario Json?           @map("config_formulario") // Estrutura visual e perguntas do form
   configRegras     Json?           @map("config_regras")     // Regras lógicas de triagem e pontuação
+  motorVersao        EngineMode      @default(v1) @map("motor_versao")
+  configRoteamento   Json?           @map("config_roteamento") // matriz necessidade -> tipo de serviço
+  politicaContato    Json?           @map("politica_contato")  // NIVEL_1 ou NIVEL_2 p/ contato nunca examinado
   createdAt      DateTime          @default(now()) @map("created_at")
   updatedAt      DateTime          @updatedAt @map("updated_at")
   healthUnits    HealthUnit[]
@@ -41,6 +63,11 @@ model FormWorkspace {
   tipo            String           @default("formulario") // formulario | quiz
   configFormulario Json?           @map("config_formulario")
   configRegras    Json?            @map("config_regras")
+  motorVersao        EngineMode      @default(v1) @map("motor_versao") // sobrepõe o do município
+  catalogoRegras     Json?           @map("catalogo_regras")           // RuleCatalog v2
+  versaoQuestionario String          @default("1.0.0") @map("versao_questionario")
+  versaoCatalogo     String          @default("1.0.0") @map("versao_catalogo")
+  patologia          String          @default("hanseniase")            // chave de elegibilidade do v2
   ativo           Boolean          @default(true)
   createdAt       DateTime         @default(now()) @map("created_at")
   updatedAt       DateTime         @updatedAt @map("updated_at")
@@ -62,9 +89,13 @@ model HealthUnit {
   lng            Float?
   horario        String
   telefone       String?
+  capacidades    String[]     @default([])
+  ehReferencia   Boolean      @default(false) @map("eh_referencia")
+  ehFallback     Boolean      @default(false) @map("eh_fallback")
   createdAt      DateTime     @default(now()) @map("created_at")
   updatedAt      DateTime     @updatedAt @map("updated_at")
 
+  @@index([municipalityId, ehFallback])
   @@map("health_units")
 }
 
@@ -88,6 +119,7 @@ model ResponseSession {
   qrSourceId      String?        @map("qr_source_id")
   status          String         @default("iniciado") // iniciado, preenchendo, consentido, finalizado
   ultimaTela      String         @default("T001") @map("ultima_tela")
+  perfil          TriageProfile?
   nome            String?
   whatsapp        String?
   aceitouLGPD     Boolean        @default(false) @map("aceitou_lgpd")
@@ -103,6 +135,7 @@ model ResponseSession {
   funnelEvents    FunnelEvent[]
 
   @@index([municipalityId, status, createdAt])
+  @@index([municipalityId, perfil, createdAt])
   @@index([createdAt])
   @@map("response_sessions")
 }
@@ -127,10 +160,75 @@ model TriageResult {
   alertas         String          // JSON array of complementary alerts
   unidadeIndicada String?         @map("unidade_indicada")
   regrasAplicadas String          @map("regras_aplicadas") // JSON array of rules applied
+
+  // Campos Motor v2
+  prioridade        TriagePriority?
+  motivo            String?          // frase de relato, nunca diagnóstica
+  motivoRegraId     String?          @map("motivo_regra_id")
+  necessidades      String[]         @default([])
+  scoreOrdinal      Int?             @map("score_ordinal")
+  camadaDecisora    Int?             @map("camada_decisora")
+  servicoTipo       String?          @map("servico_tipo")
+  servicoUnitId     String?          @map("servico_unit_id")
+  usouFallback      Boolean          @default(false) @map("usou_fallback")
+  motivoFallback    String?          @map("motivo_fallback")
+  falhaSeguraAtiva  Boolean          @default(false) @map("falha_segura_ativa")
+  falhaSeguraMotivo String?          @map("falha_segura_motivo")
+  prazoDias         Int?             @map("prazo_dias")
+
+  // Proveniência / auditoria
+  motorVersao        EngineMode?     @map("motor_versao")
+  versaoQuestionario String?         @map("versao_questionario")
+  versaoCatalogo     String?         @map("versao_catalogo")
+  regrasDisparadas   Json?           @map("regras_disparadas")
+
   createdAt       DateTime        @default(now()) @map("created_at")
 
   @@index([classificacao])
+  @@index([prioridade])
+  @@index([usouFallback])
   @@map("triage_results")
+}
+
+model TriageShadowRun {
+  id                 String          @id @default(uuid())
+  sessionId          String          @unique @map("session_id")
+  municipalityId     String          @map("municipality_id")
+  workspaceId        String?         @map("workspace_id")
+
+  v1Classificacao    String          @map("v1_classificacao")
+  v1Score            Int             @map("v1_score")
+  v2Prioridade       TriagePriority? @map("v2_prioridade")
+  v2Necessidades     String[]        @default([]) @map("v2_necessidades")
+  v2CamadaDecisora   Int?            @map("v2_camada_decisora")
+  v2RegrasDisparadas Json?           @map("v2_regras_disparadas")
+
+  divergencia        String?          // "igual" | "v2_maior" | "v2_menor" | "erro"
+  status             String           // "ok" | "erro"
+  erro               String?
+  durationMs         Int?            @map("duration_ms")
+  versaoCatalogo     String?         @map("versao_catalogo")
+  createdAt          DateTime        @default(now()) @map("created_at")
+
+  @@index([municipalityId, divergencia, createdAt])
+  @@index([createdAt])
+  @@map("triage_shadow_runs")
+}
+
+model OutboxMessage {
+  id               String   @id @default(uuid())
+  municipalityId   String   @map("municipality_id")
+  sessionId        String   @map("session_id")
+  tipo             String   // "whatsapp_prioridade"
+  payload          Json
+  status           String   @default("pendente") // pendente | enviando | enviado | falhou
+  tentativas       Int      @default(0)
+  proximaTentativa DateTime @default(now()) @map("proxima_tentativa")
+  ultimoErro       String?  @map("ultimo_erro")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([status, proximaTentativa])
+  @@map("outbox_messages")
 }
 
 model FunnelEvent {
