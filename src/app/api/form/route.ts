@@ -72,17 +72,74 @@ export async function GET(request: Request) {
 
     let configFormulario: any = null;
     let currentWorkspaceId: string | null = null;
+    let workspaceNome: string | null = null;
 
     if (workspaceSlug) {
+      const cleanWsSlug = workspaceSlug.trim().toLowerCase();
       const workspace = await prisma.formWorkspace.findUnique({
-        where: { municipalityId_slug: { municipalityId: municipality.id, slug: workspaceSlug } }
+        where: { municipalityId_slug: { municipalityId: municipality.id, slug: cleanWsSlug } }
       }).catch(() => null);
       
-      if (workspace && workspace.ativo) {
-        configFormulario = workspace.configFormulario;
-        currentWorkspaceId = workspace.id;
+      if (!workspace) {
+        return NextResponse.json({
+          ativo: false,
+          error: 'Fluxo ou questionário não encontrado neste município.',
+          municipality: {
+            id: municipality.id,
+            slug: municipality.slug,
+            nome: municipality.nome,
+            uf: municipality.uf,
+            theme: {
+              primaryColor: municipality.corPrincipal || '#2E7D5B',
+              secondaryColor: municipality.corSecundaria || '#D98E6A',
+            },
+          }
+        }, {
+          status: 404,
+          headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' }
+        });
       }
+
+      if (!workspace.ativo) {
+        return NextResponse.json({
+          ativo: false,
+          workspaceNome: workspace.nome,
+          error: 'Este fluxo de triagem está temporariamente desativado pela equipe de saúde do município.',
+          municipality: {
+            id: municipality.id,
+            slug: municipality.slug,
+            nome: municipality.nome,
+            uf: municipality.uf,
+            theme: {
+              primaryColor: municipality.corPrincipal || '#2E7D5B',
+              secondaryColor: municipality.corSecundaria || '#D98E6A',
+            },
+          }
+        }, {
+          status: 200,
+          headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' }
+        });
+      }
+
+      configFormulario = workspace.configFormulario;
+      currentWorkspaceId = workspace.id;
+      workspaceNome = workspace.nome;
     } else {
+      if (!municipality.ativo) {
+        return NextResponse.json({
+          ativo: false,
+          error: 'O atendimento digital deste município está temporariamente desativado.',
+          municipality: {
+            id: municipality.id,
+            slug: municipality.slug,
+            nome: municipality.nome,
+            uf: municipality.uf,
+          }
+        }, {
+          status: 200,
+          headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' }
+        });
+      }
       configFormulario = municipality.configFormulario;
     }
 
@@ -109,6 +166,8 @@ export async function GET(request: Request) {
     const config = {
       appId: 'DES_MANCHAR',
       version: '3.0_dynamic',
+      ativo: true,
+      workspaceNome,
       municipality: {
         id: municipality.id,
         slug: municipality.slug,
@@ -140,7 +199,9 @@ export async function GET(request: Request) {
       },
     };
 
-    return NextResponse.json(config);
+    return NextResponse.json(config, {
+      headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' }
+    });
 
   } catch (error: any) {
     console.error('Erro ao buscar formulário:', error);

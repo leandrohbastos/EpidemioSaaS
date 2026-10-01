@@ -106,6 +106,8 @@ export default function Home() {
   // Navegação
   const [currentScreen, setCurrentScreen] = useState<ScreenId>('WELCOME');
   const [screenHistory, setScreenHistory] = useState<ScreenId[]>([]);
+  const [isInactive, setIsInactive] = useState(false);
+  const [inactiveMessage, setInactiveMessage] = useState('');
 
   // Respostas
   const [responses, setResponses] = useState<Record<string, any>>({});
@@ -188,6 +190,23 @@ export default function Home() {
           const res = await fetch(`/api/form?slug=${pathParts[0] || 'arari'}${wsSlug ? '&workspace=' + wsSlug : ''}&t=${Date.now()}`, { cache: 'no-store' });
           if (res.ok) {
             const data = await res.json();
+
+            // Se o formulário/fluxo estiver desativado pelo município
+            if (data.ativo === false) {
+              setIsInactive(true);
+              setInactiveMessage(data.error || 'Este fluxo de triagem está temporariamente desativado.');
+              if (data.municipality?.nome) {
+                setMunicipalityName(data.municipality.nome);
+              }
+              if (data.municipality?.theme) {
+                setThemeColors({
+                  primary: data.municipality.theme.primaryColor || '#2A6E4B',
+                  secondary: data.municipality.theme.secondaryColor || '#C97B4B',
+                });
+              }
+              return;
+            }
+
             if (data.municipality?.nome) {
               setMunicipalityName(data.municipality.nome);
             }
@@ -725,6 +744,38 @@ export default function Home() {
           <div className="processing-dot" />
           <div className="processing-dot" />
           <div className="processing-dot" />
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================
+  // Tela de Fluxo Desativado / Inativo
+  // ============================================================
+  if (isInactive) {
+    return (
+      <div className="app-container" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '24px 20px', textAlign: 'center' }}>
+        <div style={{ maxWidth: 460, width: '100%', background: '#fff', borderRadius: 24, padding: '36px 28px', boxShadow: '0 8px 30px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
+          <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#FEF3C7', color: '#D97706', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 32, margin: '0 auto 20px' }}>
+            ⏸️
+          </div>
+          <h1 style={{ fontSize: 22, fontWeight: 700, color: '#111827', marginBottom: 12 }}>
+            Fluxo Temporariamente Desativado
+          </h1>
+          <p style={{ fontSize: 16, color: '#4B5563', lineHeight: 1.6, marginBottom: 24 }}>
+            {inactiveMessage || `Este fluxo de triagem está pausado pela equipe de saúde do município de ${municipalityName}.`}
+          </p>
+          <div style={{ padding: '14px 16px', background: '#F3F4F6', borderRadius: 12, fontSize: 14, color: '#374151', lineHeight: 1.5, marginBottom: 24, textAlign: 'left' }}>
+            ℹ️ <strong>Importante:</strong> Se você estiver sentindo sintomas ou precisar de orientação presencial, dirija-se à Unidade Básica de Saúde (UBS) mais próxima da sua residência.
+          </div>
+          <button 
+            type="button" 
+            className="btn btn-primary"
+            style={{ width: '100%' }}
+            onClick={() => window.location.reload()}
+          >
+            Atualizar Página
+          </button>
         </div>
       </div>
     );
