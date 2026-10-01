@@ -1,9 +1,10 @@
 import React from 'react';
 import { Handle, Position } from '@xyflow/react';
-import { Layers, Trash2, Copy, PlusCircle, X, ChevronRight } from 'lucide-react';
+import { Layers, Trash2, Copy, PlusCircle, X, ChevronRight, MapPin } from 'lucide-react';
 
 export default function ScreenNode({ id, data, selected }: any) {
-  const color = data.primaryColor || '#2A6E4B';
+  const isLocation = data.type === 'location';
+  const color = isLocation ? '#0284C7' : (data.primaryColor || '#2A6E4B');
   const availableNodes = data.availableNodes || [];
   const connectedTargets = data.connectedTargets || [];
   const primaryTarget = connectedTargets[0];
@@ -15,7 +16,7 @@ export default function ScreenNode({ id, data, selected }: any) {
       style={{
         background: '#fff',
         borderRadius: '12px',
-        border: `2px solid ${selected ? color : '#E5E7EB'}`,
+        border: `2px solid ${selected ? color : isLocation ? '#BAE6FD' : '#E5E7EB'}`,
         boxShadow: selected ? `0 0 0 4px ${color}25` : '0 4px 10px rgba(0, 0, 0, 0.06)',
         width: '280px',
         overflow: 'hidden',
@@ -27,9 +28,9 @@ export default function ScreenNode({ id, data, selected }: any) {
       
       {/* Top Header com Botões de Ação Direta (Estilo n8n) */}
       <div style={{
-        background: '#F9FAFB',
+        background: isLocation ? '#F0F9FF' : '#F9FAFB',
         padding: '10px 14px',
-        borderBottom: '1px solid #E5E7EB',
+        borderBottom: `1px solid ${isLocation ? '#BAE6FD' : '#E5E7EB'}`,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -37,14 +38,14 @@ export default function ScreenNode({ id, data, selected }: any) {
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
           <div style={{ background: `${color}15`, padding: '6px', borderRadius: '6px', display: 'flex' }}>
-            <Layers size={16} color={color} />
+            {isLocation ? <MapPin size={16} color={color} /> : <Layers size={16} color={color} />}
           </div>
           <div style={{ minWidth: 0 }}>
             <h3 style={{ margin: 0, fontSize: '13px', fontWeight: 700, color: '#111827', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {data.title || 'Nova Tela'}
+              {data.title || (isLocation ? 'Localização (GPS/Bairro)' : 'Nova Tela')}
             </h3>
-            <span style={{ fontSize: '10px', color: '#6B7280', textTransform: 'uppercase', fontWeight: 600 }}>
-              Tela ({data.type || 'question'})
+            <span style={{ fontSize: '10px', color: isLocation ? '#0369A1' : '#6B7280', textTransform: 'uppercase', fontWeight: 600 }}>
+              {isLocation ? 'Direcionamento Geográfico' : `Tela (${data.type || 'question'})`}
             </span>
           </div>
         </div>
@@ -95,39 +96,50 @@ export default function ScreenNode({ id, data, selected }: any) {
 
       {/* Body: Resumo das Perguntas / Campos */}
       <div style={{ padding: '12px 14px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-          <span style={{ fontSize: '11px', fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-            Perguntas ({data.fields?.length || 0})
-          </span>
-        </div>
-        
-        {data.fields && data.fields.length > 0 ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            {data.fields.slice(0, 2).map((field: any, idx: number) => (
-              <div key={idx} style={{
-                fontSize: '11.5px',
-                color: '#374151',
-                background: '#F9FAFB',
-                padding: '5px 8px',
-                borderRadius: '6px',
-                border: '1px solid #E5E7EB',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis'
-              }}>
-                {field.text || field.id}
-              </div>
-            ))}
-            {data.fields.length > 2 && (
-              <div style={{ fontSize: '10.5px', color: '#9CA3AF', textAlign: 'center' }}>
-                + {data.fields.length - 2} pergunta(s)...
-              </div>
-            )}
+        {isLocation ? (
+          <div style={{ background: '#F0F9FF', border: '1px solid #BAE6FD', padding: '10px', borderRadius: '8px', fontSize: '11.5px', color: '#0369A1', lineHeight: 1.4 }}>
+            <div style={{ fontWeight: 700, marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+              📍 Coleta Estratégica de GPS / Bairro
+            </div>
+            <span>Solicita autorização de GPS ou bairro para direcionar o paciente à UBS ou UPA mais próxima de sua casa.</span>
           </div>
         ) : (
-          <div style={{ fontSize: '11px', color: '#9CA3AF', fontStyle: 'italic', textAlign: 'center', padding: '6px 0' }}>
-            Nenhuma pergunta
-          </div>
+          <>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                Perguntas ({data.fields?.length || 0})
+              </span>
+            </div>
+            
+            {data.fields && data.fields.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                {data.fields.slice(0, 2).map((field: any, idx: number) => (
+                  <div key={idx} style={{
+                    fontSize: '11.5px',
+                    color: '#374151',
+                    background: '#F9FAFB',
+                    padding: '5px 8px',
+                    borderRadius: '6px',
+                    border: '1px solid #E5E7EB',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis'
+                  }}>
+                    {field.text || field.id}
+                  </div>
+                ))}
+                {data.fields.length > 2 && (
+                  <div style={{ fontSize: '10.5px', color: '#9CA3AF', textAlign: 'center' }}>
+                    + {data.fields.length - 2} pergunta(s)...
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div style={{ fontSize: '11px', color: '#9CA3AF', fontStyle: 'italic', textAlign: 'center', padding: '6px 0' }}>
+                Nenhuma pergunta configurada
+              </div>
+            )}
+          </>
         )}
       </div>
 

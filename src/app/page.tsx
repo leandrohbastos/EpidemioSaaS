@@ -117,6 +117,7 @@ export default function Home() {
   const [bairro, setBairro] = useState('');
   const [pontoReferencia, setPontoReferencia] = useState('');
   const [gpsCoordinates, setGpsCoordinates] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsLoading, setGpsLoading] = useState(false);
   const [consentiu, setConsentiu] = useState(false);
 
   // Resultado da triagem
@@ -491,17 +492,24 @@ export default function Home() {
 
   // GPS
   const acquireGPS = () => {
+    setGpsLoading(true);
     if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
           setGpsCoordinates(coords);
+          setGpsLoading(false);
           submitTriage(undefined, undefined, coords);
         },
-        () => navigateTo('MANUAL_LOCATION'),
-        { enableHighAccuracy: true, timeout: 5000 }
+        (err) => {
+          console.warn('GPS não obtido ou negado:', err);
+          setGpsLoading(false);
+          navigateTo('MANUAL_LOCATION');
+        },
+        { enableHighAccuracy: true, timeout: 6000 }
       );
     } else {
+      setGpsLoading(false);
       navigateTo('MANUAL_LOCATION');
     }
   };
@@ -1099,20 +1107,33 @@ export default function Home() {
           </div>
         )}
 
-        {/* ---- T018: Geolocalização ---- */}
+        {/* ---- T018: Geolocalização Estratégica ---- */}
         {currentScreen === 'GEOLOCATION' && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-            <div style={{ fontSize: 64, marginBottom: 16 }}>📍</div>
-            <h1 className="screen-title" style={{ textAlign: 'center', fontSize: 28 }}>Sua localização</h1>
-            <p className="screen-subtitle" style={{ textAlign: 'center', fontSize: 18, color: '#374151' }}>
-              {formConfig?.geolocation?.gpsText || 'Usamos sua localização uma única vez, só para indicar a unidade mais próxima.'}
+            <div style={{ fontSize: 64, marginBottom: 12 }}>📍</div>
+            <h1 className="screen-title" style={{ textAlign: 'center', fontSize: 26, color: '#111827' }}>
+              Para onde você deve ir?
+            </h1>
+            <p className="screen-subtitle" style={{ textAlign: 'center', fontSize: 17, color: '#374151', lineHeight: 1.5, maxWidth: 500 }}>
+              Para indicar a <strong>Unidade de Saúde (UBS)</strong> ou serviço municipal mais próximo da sua residência preparado para o seu caso, informe sua localização:
             </p>
 
-            <div className="btn-area" style={{ width: '100%', marginTop: 20 }}>
-              <button className="btn btn-primary" style={{ fontSize: 18, minHeight: 56 }} onClick={acquireGPS}>
-                Permitir GPS (Mais rápido)
+            <div style={{ background: '#F0FDF4', border: '1.5px solid #BBF7D0', padding: '14px 18px', borderRadius: 14, margin: '14px 0 20px 0', fontSize: 14, color: '#166534', display: 'flex', alignItems: 'center', gap: 10, maxWidth: 500, lineHeight: 1.4 }}>
+              <span style={{ fontSize: 20 }}>🔒</span>
+              <span><strong>Sigilo Garantido:</strong> Sua localização é protegida e usada apenas para calcular a distância até o posto de saúde mais perto.</span>
+            </div>
+
+            <div className="btn-area" style={{ width: '100%', maxWidth: 500 }}>
+              <button 
+                className="btn btn-primary" 
+                style={{ fontSize: 17, minHeight: 56, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%' }} 
+                onClick={acquireGPS}
+                disabled={gpsLoading}
+              >
+                {gpsLoading ? '⏳ Buscando coordenadas no navegador...' : '📍 Compartilhar Localização pelo Navegador (Recomendado)'}
               </button>
-              <div className="btn-nav-row" style={{ marginTop: 8 }}>
+
+              <div className="btn-nav-row" style={{ marginTop: 12 }}>
                 <button 
                   type="button" 
                   className="btn-secondary-back" 
@@ -1124,10 +1145,11 @@ export default function Home() {
                 <button 
                   type="button" 
                   className="btn btn-secondary btn-nav-next" 
-                  style={{ minHeight: 56, fontSize: 17 }} 
+                  style={{ minHeight: 54, fontSize: 16 }} 
                   onClick={() => navigateTo('MANUAL_LOCATION')}
+                  disabled={gpsLoading}
                 >
-                  Digitar endereço manualmente
+                  ✍️ Digitar bairro ou endereço
                 </button>
               </div>
             </div>
@@ -1210,16 +1232,42 @@ export default function Home() {
             )}
 
             {triageResult.unidadeIndicada && (
-              <div style={{ marginTop: 32, padding: 20, border: '1px solid var(--border)', borderRadius: 12, background: '#fff' }}>
+              <div style={{ marginTop: 32, padding: 20, border: '1.5px solid #BBF7D0', borderRadius: 14, background: '#F0FDF4' }}>
                 <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12 }}>
-                  <span style={{ fontSize: 24 }}>🏥</span>
-                  <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-main)', margin: 0 }}>Unidade mais próxima</h3>
+                  <span style={{ fontSize: 28 }}>🏥</span>
+                  <div>
+                    <h3 style={{ fontSize: 17, fontWeight: 700, color: '#166534', margin: 0 }}>Unidade Indicada Mais Próxima</h3>
+                    <span style={{ fontSize: 12, color: '#15803D' }}>Calculada com base na sua localização</span>
+                  </div>
                 </div>
-                <div style={{ color: 'var(--text-muted)', fontSize: 14, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <strong style={{ color: 'var(--text-main)' }}>{triageResult.unidadeIndicada.nome}</strong>
-                  <span>{triageResult.unidadeIndicada.endereco} - {triageResult.unidadeIndicada.bairro}</span>
-                  {triageResult.unidadeIndicada.telefone && <span>📞 {triageResult.unidadeIndicada.telefone}</span>}
-                  <span>⏰ {triageResult.unidadeIndicada.horario}</span>
+                <div style={{ color: '#374151', fontSize: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <strong style={{ color: '#111827', fontSize: 16 }}>{triageResult.unidadeIndicada.nome}</strong>
+                  <span>📍 {triageResult.unidadeIndicada.endereco} - {triageResult.unidadeIndicada.bairro}</span>
+                  {triageResult.unidadeIndicada.telefone && <span>📞 Telefone: {triageResult.unidadeIndicada.telefone}</span>}
+                  <span>⏰ Horário: {triageResult.unidadeIndicada.horario}</span>
+                </div>
+
+                <div style={{ marginTop: 14 }}>
+                  <a
+                    href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${triageResult.unidadeIndicada.nome}, ${triageResult.unidadeIndicada.endereco || ''}, ${triageResult.unidadeIndicada.bairro || ''}, ${municipalityName}`)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '12px 18px',
+                      background: '#16A34A',
+                      color: '#fff',
+                      borderRadius: 10,
+                      textDecoration: 'none',
+                      fontWeight: 700,
+                      fontSize: 15,
+                      boxShadow: '0 2px 8px rgba(22, 163, 74, 0.25)'
+                    }}
+                  >
+                    🗺️ Traçar Rota no Google Maps
+                  </a>
                 </div>
               </div>
             )}

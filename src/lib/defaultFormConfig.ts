@@ -15,6 +15,7 @@ export const defaultFormConfig = {
     { id: 'EX_PATIENT_DETAILS', title: 'Histórico Detalhes', type: 'question', fields: ['SEQ_TIPO', 'SEQ_IMPACTO'], displayIf: 'hasVal("EX_SEQUELAS", "sim")' },
     { id: 'PSYCHOSOCIAL', title: 'Apoio Psicossocial', type: 'question', fields: ['PSICO_IMPACTO', 'PSICO_CONVERSAR'] },
     { id: 'REGISTRATION', title: 'Cadastro', type: 'registration' },
+    { id: 'LOCATION', title: 'Localização (GPS ou Bairro)', type: 'location' },
     { id: 'RESULT', title: 'Resultado', type: 'result' }
   ],
   fields: [
@@ -596,9 +597,15 @@ export const defaultFormConfig = {
       data: { title: 'Cadastro', type: 'registration', fields: [], primaryColor: '#2A6E4B' }
     },
     {
-      id: 'RESULT',
+      id: 'LOCATION',
       type: 'screenNode',
       position: { x: 450, y: 1740 },
+      data: { title: 'Localização (GPS ou Bairro)', type: 'location', fields: [], primaryColor: '#0284C7' }
+    },
+    {
+      id: 'RESULT',
+      type: 'screenNode',
+      position: { x: 450, y: 1940 },
       data: { title: 'Resultado e UBS', type: 'result', fields: [], primaryColor: '#2A6E4B' }
     },
     // Nós de Regras Clínicas conectadas
@@ -653,7 +660,8 @@ export const defaultFormConfig = {
     // Convergência Final
     { id: 'e-cont-psico', source: 'CONTACT', target: 'PSYCHOSOCIAL', type: 'smoothstep', animated: true },
     { id: 'e-psico-reg', source: 'PSYCHOSOCIAL', target: 'REGISTRATION', type: 'smoothstep', animated: true },
-    { id: 'e-reg-res', source: 'REGISTRATION', target: 'RESULT', type: 'smoothstep', animated: true },
+    { id: 'e-reg-loc', source: 'REGISTRATION', target: 'LOCATION', type: 'smoothstep', animated: true },
+    { id: 'e-loc-res', source: 'LOCATION', target: 'RESULT', type: 'smoothstep', animated: true },
 
     // Regras Clínicas conectadas
     { id: 'e-rule-cardinal', source: 'MANCHA_FLOW', target: 'R_CARDINAL', type: 'smoothstep', animated: true },

@@ -27,7 +27,8 @@ import {
   LayoutTemplate, 
   ListPlus,
   Sparkles,
-  HelpCircle
+  HelpCircle,
+  MapPin
 } from 'lucide-react';
 
 import ScreenNode from './nodes/ScreenNode';
@@ -334,6 +335,27 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     setSelectedNodeId(newId);
   };
 
+  // Adicionar Coleta de Localização (GPS / Bairro)
+  const addLocationNode = () => {
+    let position = { x: 450, y: nodes.length * 150 + 50 };
+    if (typeof window !== 'undefined') {
+      position = screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
+    }
+    const newNode: Node = {
+      id: `LOCATION_${Date.now().toString().slice(-6)}`,
+      type: 'screenNode',
+      position,
+      data: {
+        title: 'Localização (GPS ou Bairro)',
+        type: 'location',
+        fields: [],
+        primaryColor: '#0284C7'
+      }
+    };
+    setNodes((nds) => [...nds, newNode]);
+    setSelectedNodeId(newNode.id);
+  };
+
   // Carrega modelo de fluxo oficial ramificado
   const handleLoadBranchingTemplate = () => {
     if (confirm('Deseja aplicar o layout ramificado oficial? Isso organizará as telas em caminhos paralelos separados por perfil e sintomas.')) {
@@ -510,6 +532,9 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
             </button>
             <button onClick={addRuleNode} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F5F3FF', border: '1px solid #DDD6FE', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 600, color: '#6D28D9' }}>
               <Sparkles size={15} color="#8B5CF6" /> + Regra Clínica
+            </button>
+            <button onClick={addLocationNode} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F0F9FF', border: '1.5px solid #BAE6FD', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 600, color: '#0369A1' }}>
+              <MapPin size={15} color="#0284C7" /> 📍 + Localização (GPS)
             </button>
             <div style={{ width: '1px', height: '24px', background: '#E5E7EB', margin: '0 4px' }}></div>
             <button onClick={() => setIsFieldManagerOpen(true)} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F3F4F6', border: '1px solid #E5E7EB', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 500 }}>
