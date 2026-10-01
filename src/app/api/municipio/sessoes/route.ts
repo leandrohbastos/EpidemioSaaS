@@ -21,7 +21,8 @@ export async function GET(request: Request) {
         municipalityId: payload.municipalityId
       },
       include: {
-        result: true
+        result: true,
+        responses: true
       },
       orderBy: {
         createdAt: 'desc'

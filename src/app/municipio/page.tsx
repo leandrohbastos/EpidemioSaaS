@@ -1,16 +1,16 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
 import { Shield, LogOut, LayoutDashboard, FileSpreadsheet, Download,
   AlertCircle, Activity, User, Eye, EyeOff, FileText, PieChart,
   Settings, Save, Plus, Trash2, GripVertical, Link as LinkIcon, QrCode, Copy, GitBranch, Map,
-  HelpCircle, ClipboardList, Edit3, Power
+  HelpCircle, ClipboardList, Edit3, Power, Phone, MapPin, ExternalLink, Printer, MessageSquare, CheckCircle, X
 } from 'lucide-react';
 import FlowBuilder from '@/components/FlowBuilder/FlowBuilder';
 import HealthUnitsManager from '@/components/HealthUnitsManager';
 import { QRCodeCanvas } from 'qrcode.react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { defaultFormConfig } from '@/lib/defaultFormConfig';
 
 // ============================
 // Types
@@ -34,17 +34,30 @@ interface Workspace {
   ativo: boolean;
 }
 
+interface UserResponseItem {
+  id: string;
+  fieldId: string;
+  valor: string;
+  createdAt: string;
+}
+
 interface TriageSession {
   id: string;
   nome: string | null;
+  whatsapp?: string | null;
   bairro: string | null;
+  pontoReferencia?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   status: string;
   createdAt: string;
+  responses?: UserResponseItem[];
   result: {
     classificacao: string;
     score: number;
     unidadeIndicada: string;
     alertas: string;
+    regrasAplicadas?: string;
   } | null;
 }
 
@@ -75,6 +88,7 @@ export default function MunicipioPage() {
   const [sessions, setSessions] = useState<TriageSession[]>([]);
   const [stats, setStats] = useState<DashStats | null>(null);
   const [loading, setLoading] = useState(false);
+  const [selectedSession, setSelectedSession] = useState<TriageSession | null>(null);
 
   // Export filters
   const [filterClass, setFilterClass] = useState('todos');
@@ -248,6 +262,34 @@ export default function MunicipioPage() {
       }
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
+  };
+
+  // Humanização de perguntas e respostas para exibição na ficha
+  const formatResponseDisplay = (fieldId: string, rawVal: string) => {
+    const fieldsList = (workspaces && workspaces[0]?.configFormulario?.fields) || defaultFormConfig.fields || [];
+    const field = fieldsList.find((f: any) => f.id === fieldId) || { text: fieldId, options: [] };
+
+    let parsedVal = rawVal;
+    try {
+      const maybeJson = JSON.parse(rawVal);
+      if (Array.isArray(maybeJson)) {
+        parsedVal = maybeJson.map((v: string) => {
+          const opt = field.options?.find((o: any) => o.value === v);
+          return opt ? opt.label : v;
+        }).join(', ');
+      } else if (typeof maybeJson === 'string') {
+        const opt = field.options?.find((o: any) => o.value === maybeJson);
+        parsedVal = opt ? opt.label : maybeJson;
+      }
+    } catch {
+      const opt = field.options?.find((o: any) => o.value === rawVal);
+      parsedVal = opt ? opt.label : rawVal;
+    }
+
+    return {
+      questionText: field.text || fieldId,
+      answerText: parsedVal || '—'
+    };
   };
 
   const calculateStats = (data: TriageSession[]) => {
@@ -560,27 +602,46 @@ export default function MunicipioPage() {
             </div>
 
             <div className="data-card">
-              <div className="data-card-header">
+              <div className="data-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span className="data-card-title">Últimas Triagens</span>
+                <span style={{ fontSize: '12px', color: '#6B7280' }}>
+                  Clique em qualquer linha ou no botão para ver a ficha completa
+                </span>
               </div>
               <table className="data-table">
                 <thead>
                   <tr>
                     <th>Data/Hora</th>
                     <th>Cidadão</th>
+                    <th>WhatsApp / Contato</th>
                     <th>Bairro</th>
                     <th>Classificação</th>
                     <th>Status</th>
+                    <th style={{ textAlign: 'center' }}>Ações</th>
                   </tr>
                 </thead>
                 <tbody>
                   {sessions.length === 0 ? (
-                    <tr><td colSpan={5} style={{ textAlign: 'center', color: '#9CA3AF', padding: 40 }}>Nenhuma triagem registrada.</td></tr>
+                    <tr><td colSpan={7} style={{ textAlign: 'center', color: '#9CA3AF', padding: 40 }}>Nenhuma triagem registrada.</td></tr>
                   ) : (
-                    sessions.slice(0, 10).map(s => (
-                      <tr key={s.id}>
-                        <td style={{ color: '#6B7280' }}>{new Date(s.createdAt).toLocaleString()}</td>
-                        <td style={{ fontWeight: 600 }}>{s.nome || 'Anônimo'}</td>
+                    sessions.slice(0, 15).map(s => (
+                      <tr 
+                        key={s.id}
+                        onClick={() => setSelectedSession(s)}
+                        style={{ cursor: 'pointer', transition: 'background-color 0.15s ease' }}
+                        title="Clique para abrir a ficha completa do paciente"
+                      >
+                        <td style={{ color: '#6B7280', fontSize: '13px' }}>{new Date(s.createdAt).toLocaleString('pt-BR')}</td>
+                        <td style={{ fontWeight: 600, color: '#111827' }}>{s.nome || 'Anônimo'}</td>
+                        <td>
+                          {s.whatsapp ? (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#15803D', fontWeight: 600, fontSize: '12px' }}>
+                              <Phone size={13} /> {s.whatsapp}
+                            </span>
+                          ) : (
+                            <span style={{ color: '#9CA3AF', fontSize: '12px' }}>—</span>
+                          )}
+                        </td>
                         <td>{s.bairro || '—'}</td>
                         <td>
                           {s.result ? (
@@ -595,6 +656,29 @@ export default function MunicipioPage() {
                           <span className={`badge ${s.status === 'finalizado' ? 'badge-green' : 'badge-gray'}`}>
                             {s.status}
                           </span>
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedSession(s);
+                            }}
+                            style={{
+                              background: '#EFF6FF',
+                              border: '1px solid #BFDBFE',
+                              color: '#1E40AF',
+                              padding: '6px 12px',
+                              borderRadius: '6px',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px'
+                            }}
+                          >
+                            <Eye size={14} /> Ver Ficha
+                          </button>
                         </td>
                       </tr>
                     ))
@@ -811,6 +895,302 @@ export default function MunicipioPage() {
           </div>
         ) : null}
       </main>
+
+      {/* ============================================================
+          MODAL: FICHA COMPLETA DO PACIENTE (PRONTUÁRIO DE TRIAGEM SUS)
+         ============================================================ */}
+      {selectedSession && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.65)',
+          backdropFilter: 'blur(4px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 9999,
+          padding: '20px'
+        }}>
+          <div style={{
+            background: '#fff',
+            borderRadius: '16px',
+            width: '100%',
+            maxWidth: '750px',
+            maxHeight: '90vh',
+            display: 'flex',
+            flexDirection: 'column',
+            boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
+            overflow: 'hidden',
+            animation: 'fadeIn 0.2s ease-out'
+          }}>
+            {/* Header do Modal */}
+            <div style={{
+              padding: '18px 24px',
+              borderBottom: '1px solid #E5E7EB',
+              background: '#F9FAFB',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{ background: '#E0E7FF', padding: '10px', borderRadius: '10px', color: '#4338CA', display: 'flex' }}>
+                  <ClipboardList size={22} />
+                </div>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#111827' }}>
+                    Ficha do Paciente • Triagem SUS
+                  </h2>
+                  <p style={{ margin: 0, fontSize: '12px', color: '#6B7280', marginTop: '2px' }}>
+                    ID: <code style={{ color: '#4F46E5', fontWeight: 600 }}>{selectedSession.id}</code> • Registrado em {new Date(selectedSession.createdAt).toLocaleString('pt-BR')}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setSelectedSession(null)}
+                style={{ background: 'none', border: 'none', color: '#6B7280', cursor: 'pointer', padding: '6px', borderRadius: '6px', display: 'flex' }}
+                title="Fechar"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Conteúdo com Scroll */}
+            <div style={{ padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              
+              {/* Banner de Classificação de Risco */}
+              {selectedSession.result ? (
+                <div style={{
+                  padding: '16px 20px',
+                  borderRadius: '12px',
+                  background: selectedSession.result.classificacao === 'PRIORIDADE_AVALIACAO' ? '#FEF2F2' : selectedSession.result.classificacao === 'PROCURAR_UBS' ? '#EFF6FF' : '#F0FDF4',
+                  border: `1.5px solid ${selectedSession.result.classificacao === 'PRIORIDADE_AVALIACAO' ? '#FCA5A5' : selectedSession.result.classificacao === 'PROCURAR_UBS' ? '#BFDBFE' : '#BBF7D0'}`,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '12px'
+                }}>
+                  <div>
+                    <span style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px', color: '#6B7280' }}>
+                      Classificação Clínica de Triagem
+                    </span>
+                    <h3 style={{
+                      margin: '4px 0 0 0',
+                      fontSize: '18px',
+                      fontWeight: 800,
+                      color: selectedSession.result.classificacao === 'PRIORIDADE_AVALIACAO' ? '#DC2626' : selectedSession.result.classificacao === 'PROCURAR_UBS' ? '#2563EB' : '#16A34A'
+                    }}>
+                      {selectedSession.result.classificacao.replace('_', ' ')}
+                    </h3>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <span style={{ fontSize: '11px', color: '#6B7280', fontWeight: 600 }}>Score de Risco</span>
+                    <div style={{ fontSize: '22px', fontWeight: 800, color: '#111827' }}>
+                      {selectedSession.result.score} <span style={{ fontSize: '13px', fontWeight: 500, color: '#6B7280' }}>pts</span>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Bloco de Identificação e Contato */}
+              <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '16px 20px' }}>
+                <h4 style={{ margin: '0 0 12px 0', fontSize: '13px', fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                  Dados do Cidadão & Contato
+                </h4>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
+                  <div>
+                    <span style={{ fontSize: '11px', color: '#64748B', display: 'block' }}>Nome do Paciente:</span>
+                    <strong style={{ fontSize: '15px', color: '#0F172A' }}>{selectedSession.nome || 'Não identificado (Anônimo)'}</strong>
+                  </div>
+
+                  <div>
+                    <span style={{ fontSize: '11px', color: '#64748B', display: 'block' }}>Telefone / WhatsApp:</span>
+                    {selectedSession.whatsapp ? (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px', flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: '14px', color: '#15803D' }}>{selectedSession.whatsapp}</strong>
+                        <a
+                          href={`https://wa.me/55${selectedSession.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(`Olá ${selectedSession.nome || ''}, somos da equipe de saúde do município referente à sua triagem preventiva realizada no sistema.`)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            background: '#22C55E',
+                            color: '#fff',
+                            padding: '4px 10px',
+                            borderRadius: '6px',
+                            fontSize: '11.5px',
+                            fontWeight: 700,
+                            textDecoration: 'none',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                        >
+                          <MessageSquare size={13} /> Chamar WhatsApp
+                        </a>
+                      </div>
+                    ) : (
+                      <span style={{ color: '#94A3B8', fontSize: '14px' }}>Não informado</span>
+                    )}
+                  </div>
+
+                  <div>
+                    <span style={{ fontSize: '11px', color: '#64748B', display: 'block' }}>Bairro / Localidade:</span>
+                    <strong style={{ fontSize: '14px', color: '#0F172A' }}>{selectedSession.bairro || 'Não informado'}</strong>
+                    {selectedSession.pontoReferencia && (
+                      <span style={{ fontSize: '12px', color: '#64748B', display: 'block', marginTop: '2px' }}>
+                        Ref: {selectedSession.pontoReferencia}
+                      </span>
+                    )}
+                  </div>
+
+                  <div>
+                    <span style={{ fontSize: '11px', color: '#64748B', display: 'block' }}>Unidade SUS Indicada:</span>
+                    <strong style={{ fontSize: '14px', color: '#2563EB' }}>
+                      {selectedSession.result?.unidadeIndicada || 'UBS de Referência Municipal'}
+                    </strong>
+                  </div>
+                </div>
+
+                {/* Coordenadas GPS se houver */}
+                {selectedSession.latitude && selectedSession.longitude && (
+                  <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                    <span style={{ fontSize: '12px', color: '#64748B', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <MapPin size={14} color="#EF4444" /> GPS: {selectedSession.latitude.toFixed(6)}, {selectedSession.longitude.toFixed(6)}
+                    </span>
+                    <a
+                      href={`https://www.google.com/maps?q=${selectedSession.latitude},${selectedSession.longitude}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ fontSize: '12px', color: '#2563EB', fontWeight: 600, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                    >
+                      Abrir Mapa no Google Maps <ExternalLink size={12} />
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              {/* Respostas do Questionário */}
+              <div>
+                <h4 style={{ margin: '0 0 12px 0', fontSize: '13px', fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                  Respostas do Questionário ({selectedSession.responses?.length || 0})
+                </h4>
+
+                {selectedSession.responses && selectedSession.responses.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {selectedSession.responses.map((resp, idx) => {
+                      const { questionText, answerText } = formatResponseDisplay(resp.fieldId, resp.valor);
+                      return (
+                        <div key={resp.id || idx} style={{
+                          background: '#F8FAFC',
+                          border: '1px solid #E2E8F0',
+                          borderRadius: '8px',
+                          padding: '10px 14px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '4px'
+                        }}>
+                          <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>
+                            {questionText}
+                          </span>
+                          <span style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', background: '#fff', padding: '4px 8px', borderRadius: '4px', border: '1px solid #CBD5E1', display: 'inline-block', width: 'fit-content' }}>
+                            {answerText}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div style={{ textAlign: 'center', padding: '24px', background: '#F8FAFC', borderRadius: '8px', color: '#94A3B8', fontSize: '13px' }}>
+                    Nenhuma resposta individual registrada para esta sessão.
+                  </div>
+                )}
+              </div>
+
+              {/* Alertas Clínicos Disparados */}
+              {selectedSession.result?.alertas && (
+                <div>
+                  <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: 700, color: '#DC2626', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                    Alertas Clínicos Identificados
+                  </h4>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    {(() => {
+                      try {
+                        const arr = JSON.parse(selectedSession.result.alertas);
+                        if (Array.isArray(arr) && arr.length > 0) {
+                          return arr.map((a: string, i: number) => (
+                            <span key={i} style={{ background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#991B1B', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600 }}>
+                              ⚠️ {a}
+                            </span>
+                          ));
+                        }
+                      } catch {
+                        if (selectedSession.result.alertas) {
+                          return (
+                            <span style={{ background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#991B1B', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600 }}>
+                              ⚠️ {selectedSession.result.alertas}
+                            </span>
+                          );
+                        }
+                      }
+                      return <span style={{ color: '#6B7280', fontSize: '12px' }}>Nenhum alerta complementar.</span>;
+                    })()}
+                  </div>
+                </div>
+              )}
+
+            </div>
+
+            {/* Rodapé com Ações */}
+            <div style={{
+              padding: '14px 24px',
+              borderTop: '1px solid #E5E7EB',
+              background: '#F9FAFB',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}>
+              <button
+                onClick={() => window.print()}
+                style={{
+                  background: '#fff',
+                  border: '1px solid #D1D5DB',
+                  color: '#374151',
+                  padding: '8px 16px',
+                  borderRadius: '6px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+              >
+                <Printer size={15} /> Imprimir Ficha
+              </button>
+
+              <button
+                onClick={() => setSelectedSession(null)}
+                style={{
+                  background: primaryColor,
+                  border: 'none',
+                  color: '#fff',
+                  padding: '8px 20px',
+                  borderRadius: '6px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
