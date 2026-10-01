@@ -65,9 +65,11 @@ export async function GET(request: Request) {
         if (session.result?.regrasAplicadas) regrasAplicadas = JSON.parse(session.result.regrasAplicadas);
       } catch {}
 
-      try {
-        if (session.result?.necessidades) necessidades = JSON.parse(session.result.necessidades);
-      } catch {}
+      if (session.result?.necessidades) {
+        necessidades = Array.isArray(session.result.necessidades)
+          ? session.result.necessidades
+          : [];
+      }
 
       return {
         id: session.id,

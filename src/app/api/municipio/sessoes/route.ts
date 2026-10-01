@@ -34,10 +34,10 @@ export async function GET(request: Request) {
       let r = s.result ? { ...s.result } : null;
       if (r && !isNominalAllowed) {
         // Papel TI não vê necessidades, motivo nem regras aplicadas
-        r.necessidades = null;
+        r.necessidades = [];
         r.motivo = 'Oculto (LGPD/TI)';
-        r.regrasAplicadas = null;
-        r.alertas = null;
+        r.regrasAplicadas = '[]';
+        r.alertas = '[]';
       }
 
       return {

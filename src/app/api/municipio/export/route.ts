@@ -74,14 +74,9 @@ export async function GET(request: Request) {
 
       let necessidadesStr = '';
       if (s.result?.necessidades) {
-        try {
-          const parsed = JSON.parse(s.result.necessidades);
-          if (Array.isArray(parsed)) {
-            necessidadesStr = parsed.join('|');
-          } else {
-            necessidadesStr = String(s.result.necessidades);
-          }
-        } catch {
+        if (Array.isArray(s.result.necessidades)) {
+          necessidadesStr = s.result.necessidades.join('|');
+        } else {
           necessidadesStr = String(s.result.necessidades);
         }
       }

@@ -1,5 +1,6 @@
 'use client';
 
+import React, { useState, useEffect, useRef } from 'react';
 import { Shield, LogOut, LayoutDashboard, FileSpreadsheet, Download,
   AlertCircle, Activity, User, Eye, EyeOff, FileText, PieChart,
   Settings, Save, Plus, Trash2, GripVertical, Link as LinkIcon, QrCode, Copy, GitBranch, Map,
