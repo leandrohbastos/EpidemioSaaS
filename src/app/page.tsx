@@ -183,8 +183,6 @@ export default function Home() {
           const fluxoParam = (searchParams.get('f') || searchParams.get('modo') || '').toLowerCase();
           if (['aprender', 'educativo', 'quiz', 'hub'].includes(fluxoParam)) {
             setCurrentScreen('HUB');
-          } else if (['autoexame', 'triagem', 'exame'].includes(fluxoParam)) {
-            setCurrentScreen('PRIVACY');
           }
 
           const res = await fetch(`/api/form?slug=${pathParts[0] || 'arari'}${wsSlug ? '&workspace=' + wsSlug : ''}&t=${Date.now()}`, { cache: 'no-store' });
@@ -199,12 +197,32 @@ export default function Home() {
                 secondary: data.municipality.theme.secondaryColor || '#C97B4B',
               });
             }
-            setFormConfig({
+            const mergedConfig = {
               ...defaultFormConfig,
               ...data,
               fields: (data.fields && data.fields.length > 0) ? data.fields : defaultFormConfig.fields,
               screens: (data.screens && data.screens.length > 0) ? data.screens : defaultFormConfig.screens,
-            });
+            };
+            setFormConfig(mergedConfig);
+
+            // Se o workspace possui telas e não usa WELCOME como raiz, inicia na primeira tela
+            if (mergedConfig.screens && mergedConfig.screens.length > 0 && !mergedConfig.screens.some((s: any) => s.id === 'WELCOME')) {
+              setCurrentScreen(mergedConfig.screens[0].id as ScreenId);
+            }
+
+            // Se o usuário entrou com parâmetro direto de triagem (?f=triagem ou ?modo=autoexame)
+            if (['autoexame', 'triagem', 'exame'].includes(fluxoParam)) {
+              if (mergedConfig.nodes && mergedConfig.edges && mergedConfig.edges.length > 0) {
+                const welcomeEdge = mergedConfig.edges.find((e: any) => e.source === 'WELCOME');
+                if (welcomeEdge && welcomeEdge.target) {
+                  setCurrentScreen(welcomeEdge.target as ScreenId);
+                } else {
+                  setCurrentScreen('PROFILE');
+                }
+              } else {
+                setCurrentScreen('PRIVACY');
+              }
+            }
 
             // Update Document Title and Favicon dynamically based on Municipality
             if (data.municipality?.nome) {
@@ -272,11 +290,11 @@ export default function Home() {
     }
   };
 
-  const navigateToNextDynamic = () => {
+  const navigateToNextDynamic = (fromScreen?: ScreenId) => {
     if (!formConfig) return;
-    if (currentScreen === 'PRIVACY' && !consentiu) return;
+    const originScreen = fromScreen || currentScreen;
     
-    if (currentScreen === 'PROFILE') {
+    if (originScreen === 'PROFILE') {
        if (responses['PERFIL_001'] === 'aprender' || responses['PERFIL_001'] === 'curiosidade') {
          navigateTo('HUB');
          return;
@@ -306,7 +324,7 @@ export default function Home() {
 
     // Graph Navigation Logic
     if (formConfig.nodes && formConfig.edges && formConfig.nodes.length > 0) {
-      let currentNodeId = currentScreen;
+      let currentNodeId = originScreen;
       let sanityCheck = 0;
       
       while (sanityCheck < 20) { // Prevents infinite loops
@@ -316,6 +334,15 @@ export default function Home() {
         const outgoingEdges = formConfig.edges.filter((e: any) => e.source === currentNodeId);
         
         if (outgoingEdges.length === 0) {
+          // Fallbacks se não houver arestas configuradas
+          if (currentNodeId === 'WELCOME') {
+            navigateTo('PRIVACY');
+            return;
+          }
+          if (currentNodeId === 'PRIVACY') {
+            navigateTo('PROFILE');
+            return;
+          }
           // No way forward = end of flow
           submitTriage();
           return;
@@ -408,6 +435,10 @@ export default function Home() {
       }
     }
     submitTriage();
+  };
+
+  const handleStartTriage = () => {
+    navigateToNextDynamic('WELCOME');
   };
 
   // ============================================================
@@ -655,11 +686,20 @@ export default function Home() {
   // Step Indicator
   // ============================================================
   const StepIndicator = ({ screen }: { screen: string }) => {
+    const hasPrivacy = formConfig?.edges?.some((e: any) => e.target === 'PRIVACY' || e.source === 'PRIVACY');
     const info = SCREEN_STEPS[screen];
     if (!info) return null;
-    const dots = Array.from({ length: info.total }, (_, i) => {
-      if (i + 1 < info.current) return 'done';
-      if (i + 1 === info.current) return 'active';
+
+    let current = info.current;
+    let total = info.total;
+    if (!hasPrivacy && total === 5) {
+      total = 4;
+      current = Math.max(1, current - 1);
+    }
+
+    const dots = Array.from({ length: total }, (_, i) => {
+      if (i + 1 < current) return 'done';
+      if (i + 1 === current) return 'active';
       return 'empty';
     });
     return (
@@ -669,7 +709,7 @@ export default function Home() {
             <div key={i} className={`step-dot ${state === 'empty' ? '' : state}`} />
           ))}
         </div>
-        <p className="step-label">Etapa {info.current} de {info.total} — {info.label}</p>
+        <p className="step-label">Etapa {current} de {total} — {info.label}</p>
       </div>
     );
   };
@@ -759,7 +799,7 @@ export default function Home() {
             {/* Ações Separadas e Evidentes: Autoexame vs Quero Aprender */}
             <div className="welcome-cards-container">
               {/* Card 1: Fazer Autoexame */}
-              <div className="welcome-action-card autoexame" onClick={() => navigateTo('PRIVACY')}>
+              <div className="welcome-action-card autoexame" onClick={handleStartTriage}>
                 <div className="welcome-card-header">
                   <span className="welcome-card-icon">🩺</span>
                   <div>
@@ -772,7 +812,14 @@ export default function Home() {
                 <p className="welcome-card-desc">
                   Avalie manchas na pele, dormências ou perda de sensibilidade. No final, indicamos o posto de saúde mais próximo de você.
                 </p>
-                <button type="button" className="welcome-card-btn primary">
+                <button 
+                  type="button" 
+                  className="welcome-card-btn primary"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleStartTriage();
+                  }}
+                >
                   Começar Autoexame →
                 </button>
               </div>
@@ -860,7 +907,7 @@ export default function Home() {
                 <button 
                   type="button" 
                   className="btn btn-primary btn-nav-next" 
-                  onClick={() => navigateTo('PROFILE')}
+                  onClick={() => navigateToNextDynamic('PRIVACY')}
                 >
                   Entendi, continuar →
                 </button>
@@ -1458,7 +1505,7 @@ export default function Home() {
 
             {/* Card para quem quiser fazer o autoexame */}
             <div 
-              onClick={() => navigateTo('PRIVACY')}
+              onClick={handleStartTriage}
               style={{
                 background: 'linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%)',
                 border: '2px solid #10B981',
@@ -1760,7 +1807,7 @@ export default function Home() {
                 <button 
                   type="button" 
                   className="btn btn-primary btn-nav-next" 
-                  onClick={() => navigateTo('PRIVACY')}
+                  onClick={handleStartTriage}
                 >
                   Fazer Autoexame agora →
                 </button>
