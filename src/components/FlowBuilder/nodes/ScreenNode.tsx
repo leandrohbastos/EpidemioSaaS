@@ -1,69 +1,232 @@
 import React from 'react';
 import { Handle, Position } from '@xyflow/react';
-import { Layers, List } from 'lucide-react';
+import { Layers, Trash2, Copy, PlusCircle, X, ChevronRight } from 'lucide-react';
 
-interface ScreenNodeData {
-  title: string;
-  type: string;
-  fields: any[];
-  onEdit?: () => void;
-  primaryColor?: string;
-}
-
-export default function ScreenNode({ data, selected }: { data: ScreenNodeData, selected?: boolean }) {
+export default function ScreenNode({ id, data, selected }: any) {
   const color = data.primaryColor || '#2A6E4B';
+  const availableNodes = data.availableNodes || [];
+  const connectedTargets = data.connectedTargets || [];
+  const primaryTarget = connectedTargets[0];
+  const targetNode = primaryTarget ? availableNodes.find((n: any) => n.id === primaryTarget.targetId) : null;
 
   return (
     <div 
-      className={`screen-node`} 
+      className="screen-node"
       style={{
         background: '#fff',
         borderRadius: '12px',
         border: `2px solid ${selected ? color : '#E5E7EB'}`,
-        boxShadow: selected ? `0 0 0 4px ${color}20` : '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
-        minWidth: '250px',
+        boxShadow: selected ? `0 0 0 4px ${color}25` : '0 4px 10px rgba(0, 0, 0, 0.06)',
+        width: '280px',
         overflow: 'hidden',
-        transition: 'all 0.2s ease',
+        transition: 'all 0.15s ease',
+        fontFamily: 'system-ui, -apple-system, sans-serif'
       }}
     >
       <Handle type="target" position={Position.Top} style={{ background: '#9CA3AF', width: '12px', height: '12px' }} />
       
-      {/* Header */}
-      <div style={{ background: '#F9FAFB', padding: '12px 16px', borderBottom: '1px solid #E5E7EB', display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <Layers size={18} color={color} />
-        <div>
-          <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: '#111827' }}>{data.title}</h3>
-          <span style={{ fontSize: '11px', color: '#6B7280', textTransform: 'uppercase', fontWeight: 500 }}>Tela ({data.type})</span>
+      {/* Top Header com Botões de Ação Direta (Estilo n8n) */}
+      <div style={{
+        background: '#F9FAFB',
+        padding: '10px 14px',
+        borderBottom: '1px solid #E5E7EB',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '8px'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+          <div style={{ background: `${color}15`, padding: '6px', borderRadius: '6px', display: 'flex' }}>
+            <Layers size={16} color={color} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <h3 style={{ margin: 0, fontSize: '13px', fontWeight: 700, color: '#111827', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {data.title || 'Nova Tela'}
+            </h3>
+            <span style={{ fontSize: '10px', color: '#6B7280', textTransform: 'uppercase', fontWeight: 600 }}>
+              Tela ({data.type || 'question'})
+            </span>
+          </div>
+        </div>
+
+        {/* Action icons right on the card header */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          {data.onDuplicate && (
+            <button
+              onClick={(e) => { e.stopPropagation(); data.onDuplicate(); }}
+              title="Duplicar Card"
+              style={{
+                background: '#F3F4F6',
+                border: '1px solid #E5E7EB',
+                borderRadius: '5px',
+                padding: '4px 6px',
+                cursor: 'pointer',
+                color: '#4B5563',
+                display: 'flex',
+                alignItems: 'center',
+                transition: 'background 0.1s'
+              }}
+            >
+              <Copy size={13} />
+            </button>
+          )}
+
+          {data.onDelete && (
+            <button
+              onClick={(e) => { e.stopPropagation(); data.onDelete(); }}
+              title="Excluir Card"
+              style={{
+                background: '#FEE2E2',
+                border: '1px solid #FCA5A5',
+                borderRadius: '5px',
+                padding: '4px 6px',
+                cursor: 'pointer',
+                color: '#DC2626',
+                display: 'flex',
+                alignItems: 'center',
+                transition: 'background 0.1s'
+              }}
+            >
+              <Trash2 size={13} />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Body */}
-      <div style={{ padding: '16px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-          <span style={{ fontSize: '12px', fontWeight: 600, color: '#4B5563', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <List size={14} /> Campos
-          </span>
-          <span style={{ fontSize: '12px', background: '#F3F4F6', padding: '2px 8px', borderRadius: '10px', color: '#6B7280', fontWeight: 500 }}>
-            {data.fields?.length || 0}
+      {/* Body: Resumo das Perguntas / Campos */}
+      <div style={{ padding: '12px 14px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+          <span style={{ fontSize: '11px', fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+            Perguntas ({data.fields?.length || 0})
           </span>
         </div>
         
         {data.fields && data.fields.length > 0 ? (
-          <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            {data.fields.slice(0, 3).map((field, idx) => (
-              <li key={idx} style={{ fontSize: '12px', color: '#374151', background: '#F9FAFB', padding: '6px 8px', borderRadius: '6px', border: '1px solid #E5E7EB', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {field.text || field.id || `Campo ${idx + 1}`}
-              </li>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            {data.fields.slice(0, 2).map((field: any, idx: number) => (
+              <div key={idx} style={{
+                fontSize: '11.5px',
+                color: '#374151',
+                background: '#F9FAFB',
+                padding: '5px 8px',
+                borderRadius: '6px',
+                border: '1px solid #E5E7EB',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis'
+              }}>
+                {field.text || field.id}
+              </div>
             ))}
-            {data.fields.length > 3 && (
-              <li style={{ fontSize: '11px', color: '#9CA3AF', textAlign: 'center', marginTop: '4px' }}>
-                + {data.fields.length - 3} campos...
-              </li>
+            {data.fields.length > 2 && (
+              <div style={{ fontSize: '10.5px', color: '#9CA3AF', textAlign: 'center' }}>
+                + {data.fields.length - 2} pergunta(s)...
+              </div>
             )}
-          </ul>
+          </div>
         ) : (
-          <div style={{ fontSize: '12px', color: '#9CA3AF', fontStyle: 'italic', padding: '8px 0', textAlign: 'center' }}>
-            Nenhum campo configurado
+          <div style={{ fontSize: '11px', color: '#9CA3AF', fontStyle: 'italic', textAlign: 'center', padding: '6px 0' }}>
+            Nenhuma pergunta
+          </div>
+        )}
+      </div>
+
+      {/* Footer: Gestão Direta de Conexão / Destino (Estilo n8n) */}
+      <div style={{
+        background: '#F8FAFC',
+        borderTop: '1px solid #E2E8F0',
+        padding: '10px 12px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '6px'
+      }}>
+        <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <ChevronRight size={13} color={color} /> PRÓXIMA ETAPA:
+        </div>
+
+        {targetNode ? (
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            background: '#EFF6FF',
+            border: '1px solid #BFDBFE',
+            padding: '5px 8px',
+            borderRadius: '6px',
+            fontSize: '11.5px',
+            color: '#1E40AF'
+          }}>
+            <span style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '190px' }} title={targetNode.title}>
+              ➔ {targetNode.title}
+            </span>
+            {data.onDisconnect && (
+              <button
+                onClick={(e) => { e.stopPropagation(); data.onDisconnect(primaryTarget.edgeId); }}
+                title="Desconectar"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#EF4444',
+                  cursor: 'pointer',
+                  padding: '2px',
+                  display: 'flex',
+                  alignItems: 'center'
+                }}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+            <select
+              value=""
+              onChange={(e) => {
+                e.stopPropagation();
+                if (e.target.value && data.onConnectTo) {
+                  data.onConnectTo(e.target.value);
+                }
+              }}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                flex: 1,
+                fontSize: '11px',
+                padding: '5px 6px',
+                borderRadius: '6px',
+                border: '1px solid #CBD5E1',
+                background: '#fff',
+                color: '#475569',
+                cursor: 'pointer'
+              }}
+            >
+              <option value="">Ligar a outro card...</option>
+              {availableNodes.map((n: any) => (
+                <option key={n.id} value={n.id}>{n.title}</option>
+              ))}
+            </select>
+
+            {data.onAddNext && (
+              <button
+                onClick={(e) => { e.stopPropagation(); data.onAddNext(); }}
+                title="Inserir e Ligar Novo Card Imediatamente"
+                style={{
+                  background: color,
+                  color: '#fff',
+                  border: 'none',
+                  borderRadius: '6px',
+                  padding: '5px 8px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                <PlusCircle size={13} /> + Card
+              </button>
+            )}
           </div>
         )}
       </div>

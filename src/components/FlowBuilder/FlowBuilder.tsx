@@ -6,18 +6,29 @@ import {
   Controls, 
   Background, 
   useNodesState, 
-  useEdgesState,
-  addEdge,
-  Connection,
-  Edge,
-  Node,
-  Panel,
-  ReactFlowProvider,
-  useReactFlow
+  useEdgesState, 
+  addEdge, 
+  Connection, 
+  Edge, 
+  Node, 
+  Panel, 
+  ReactFlowProvider, 
+  useReactFlow 
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import dagre from 'dagre';
-import { Save, Plus, GitBranch, Layers, Maximize2, Minimize2, LayoutTemplate, ListPlus } from 'lucide-react';
+import { 
+  Save, 
+  Plus, 
+  GitBranch, 
+  Layers, 
+  Maximize2, 
+  Minimize2, 
+  LayoutTemplate, 
+  ListPlus,
+  Sparkles,
+  HelpCircle
+} from 'lucide-react';
 
 import ScreenNode from './nodes/ScreenNode';
 import RuleNode from './nodes/RuleNode';
@@ -63,21 +74,19 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isFieldManagerOpen, setIsFieldManagerOpen] = useState(false);
   
-  // Keep local fields dictionary
+  // Dicionário de campos
   const [fieldsDict, setFieldsDict] = useState<any[]>(config.fields || defaultFormConfig.fields || []);
 
   const { screenToFlowPosition, fitView } = useReactFlow();
 
-  // Parse config to nodes/edges on mount
+  // Carrega configuração inicial
   useEffect(() => {
-    // Se o config já tem nós com switches e ramificações salvas
     if (config.nodes && config.edges && config.nodes.length > 0) {
       setNodes(config.nodes);
       setEdges(config.edges);
       return;
     }
 
-    // Se defaultFormConfig tiver grafo ramificado já pronto
     if (defaultFormConfig.nodes && defaultFormConfig.edges && defaultFormConfig.nodes.length > 0) {
       setNodes(defaultFormConfig.nodes as Node[]);
       setEdges(defaultFormConfig.edges as Edge[]);
@@ -88,7 +97,6 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     const initialEdges: Edge[] = [];
     let yOffset = 50;
 
-    // Map Screens
     if (config.screens) {
       config.screens.forEach((screen, index) => {
         const screenFields = screen.fields 
@@ -136,11 +144,13 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     setEdges(initialEdges);
   }, [config, fieldsDict, primaryColor, setNodes, setEdges]);
 
+  // Conexão manual via arrasto de linhas
   const onConnect = useCallback(
     (params: Connection | Edge) => setEdges((eds) => addEdge({ ...params, type: 'smoothstep', animated: true }, eds)),
     [setEdges]
   );
 
+  // Desconexão ao clicar na linha
   const onEdgeClick = useCallback((_: React.MouseEvent, edge: Edge) => {
     if (confirm('Deseja desconectar esta ligação entre os cards?')) {
       setEdges((eds) => eds.filter((e) => e.id !== edge.id));
@@ -155,14 +165,103 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     setSelectedNodeId(null);
   }, []);
 
-  const handleDeleteNode = (nodeId: string) => {
-    setNodes((nds) => nds.filter((n) => n.id !== nodeId));
-    setEdges((eds) => eds.filter((e) => e.source !== nodeId && e.target !== nodeId));
-    if (selectedNodeId === nodeId) {
-      setSelectedNodeId(null);
+  // Ações Diretas n8n nos Cards
+  const handleDeleteNode = useCallback((nodeId: string) => {
+    if (confirm('Tem certeza que deseja excluir este card e todas as suas conexões?')) {
+      setNodes((nds) => nds.filter((n) => n.id !== nodeId));
+      setEdges((eds) => eds.filter((e) => e.source !== nodeId && e.target !== nodeId));
+      if (selectedNodeId === nodeId) {
+        setSelectedNodeId(null);
+      }
     }
-  };
+  }, [selectedNodeId, setNodes, setEdges]);
 
+  const handleDuplicateNode = useCallback((nodeId: string) => {
+    const originalNode = nodes.find(n => n.id === nodeId);
+    if (!originalNode) return;
+
+    const prefix = originalNode.type === 'switchNode' ? 'SWITCH' : originalNode.type === 'ruleNode' ? 'RULE' : 'SCREEN';
+    const newId = `${prefix}_${Date.now().toString().slice(-6)}`;
+    const clonedData = JSON.parse(JSON.stringify(originalNode.data || {}));
+    if (clonedData.title) clonedData.title = `${clonedData.title} (Cópia)`;
+
+    const newNode: Node = {
+      id: newId,
+      type: originalNode.type,
+      position: { x: originalNode.position.x + 50, y: originalNode.position.y + 50 },
+      data: clonedData
+    };
+
+    setNodes(nds => [...nds, newNode]);
+    setSelectedNodeId(newId);
+  }, [nodes, setNodes]);
+
+  const handleAddNextNode = useCallback((sourceNodeId: string) => {
+    const sourceNode = nodes.find(n => n.id === sourceNodeId);
+    const newId = `SCREEN_${Date.now().toString().slice(-6)}`;
+    const position = sourceNode ? { x: sourceNode.position.x, y: sourceNode.position.y + 240 } : { x: 300, y: 300 };
+
+    const newNode: Node = {
+      id: newId,
+      type: 'screenNode',
+      position,
+      data: {
+        title: 'Nova Pergunta / Etapa',
+        type: 'question',
+        fields: [
+          {
+            id: `CAMPO_${Date.now().toString().slice(-4)}`,
+            text: 'Nova pergunta do questionário?',
+            type: 'single_choice',
+            options: [
+              { value: 'sim', label: 'Sim', weight: 1 },
+              { value: 'nao', label: 'Não', weight: 0 }
+            ]
+          }
+        ],
+        primaryColor
+      }
+    };
+
+    setNodes(nds => [...nds, newNode]);
+    setEdges(eds => [
+      ...eds.filter(e => e.source !== sourceNodeId),
+      {
+        id: `e-${sourceNodeId}-${newId}`,
+        source: sourceNodeId,
+        target: newId,
+        type: 'smoothstep',
+        animated: true
+      }
+    ]);
+    setSelectedNodeId(newId);
+  }, [nodes, primaryColor, setNodes, setEdges]);
+
+  const handleConnectNodes = useCallback((sourceId: string, targetId: string, sourceHandle?: string) => {
+    setEdges(eds => {
+      const filtered = sourceHandle 
+        ? eds.filter(e => !(e.source === sourceId && e.sourceHandle === sourceHandle))
+        : eds.filter(e => e.source !== sourceId);
+
+      return [
+        ...filtered,
+        {
+          id: `e-${sourceId}-${sourceHandle ? sourceHandle + '-' : ''}${targetId}`,
+          source: sourceId,
+          target: targetId,
+          sourceHandle: sourceHandle || undefined,
+          type: 'smoothstep',
+          animated: true
+        }
+      ];
+    });
+  }, [setEdges]);
+
+  const handleDisconnectEdge = useCallback((edgeId: string) => {
+    setEdges(eds => eds.filter(e => e.id !== edgeId));
+  }, [setEdges]);
+
+  // Adicionar Tela Solta
   const addScreenNode = () => {
     let position = { x: 350, y: nodes.length * 150 + 50 };
     if (typeof window !== 'undefined') {
@@ -193,6 +292,7 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     setSelectedNodeId(newNode.id);
   };
 
+  // Adicionar Regra Clínica
   const addRuleNode = () => {
     let position = { x: 750, y: nodes.length * 120 + 50 };
     if (typeof window !== 'undefined') {
@@ -202,12 +302,13 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
       id: `RULE_${Date.now().toString().slice(-6)}`,
       type: 'ruleNode',
       position,
-      data: { condition: '', alert: 'Alerta Clínico', classification: 'PRIORIDADE_AVALIACAO', priority: 50 }
+      data: { condition: '', alert: 'Alerta Clínico SUS', classification: 'PRIORIDADE_AVALIACAO', priority: 50 }
     };
     setNodes((nds) => [...nds, newNode]);
     setSelectedNodeId(newNode.id);
   };
 
+  // Adicionar Ramificação (Switch)
   const handleAddSwitch = () => {
     const newId = `SWITCH_${Date.now().toString().slice(-6)}`;
     let position = { x: 450, y: nodes.length * 140 + 50 };
@@ -233,7 +334,7 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     setSelectedNodeId(newId);
   };
 
-  // Carrega o modelo de fluxo oficial ramificado (com switches de Perfil e Sintomas)
+  // Carrega modelo de fluxo oficial ramificado
   const handleLoadBranchingTemplate = () => {
     if (confirm('Deseja aplicar o layout ramificado oficial? Isso organizará as telas em caminhos paralelos separados por perfil e sintomas.')) {
       if (defaultFormConfig.nodes && defaultFormConfig.edges) {
@@ -244,6 +345,7 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     }
   };
 
+  // Organizar automaticamente com Dagre
   const onLayout = () => {
     const dagreGraph = new dagre.graphlib.Graph();
     dagreGraph.setDefaultEdgeLabel(() => ({}));
@@ -274,9 +376,40 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     window.requestAnimationFrame(() => fitView());
   };
 
+  // Enriquece os nós com as ações diretas estilo n8n
+  const enrichedNodes = useMemo(() => {
+    const allSummary = nodes.map(n => ({
+      id: n.id,
+      title: (n.data?.title as string) || (n.data?.name as string) || (n.data?.alert as string) || n.id,
+      type: n.type
+    }));
+
+    return nodes.map(n => {
+      const nodeTargets = edges.filter(e => e.source === n.id).map(e => ({
+        edgeId: e.id,
+        targetId: e.target,
+        sourceHandle: e.sourceHandle
+      }));
+
+      return {
+        ...n,
+        data: {
+          ...n.data,
+          primaryColor,
+          onDelete: () => handleDeleteNode(n.id),
+          onDuplicate: () => handleDuplicateNode(n.id),
+          onAddNext: () => handleAddNextNode(n.id),
+          onConnectTo: (targetId: string, sourceHandle?: string) => handleConnectNodes(n.id, targetId, sourceHandle),
+          onDisconnect: (edgeId: string) => handleDisconnectEdge(edgeId),
+          availableNodes: allSummary.filter(other => other.id !== n.id),
+          connectedTargets: nodeTargets
+        }
+      };
+    });
+  }, [nodes, edges, primaryColor, handleDeleteNode, handleDuplicateNode, handleAddNextNode, handleConnectNodes, handleDisconnectEdge]);
+
+  // Salvar Mapa
   const handleSave = () => {
-    // Parse nodes back into config format
-    // Only save screens and rules to keep backward compatibility with other components
     const newScreens: Screen[] = [];
     const newRules: any[] = [];
 
@@ -286,7 +419,7 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
           id: node.id,
           title: node.data.title as string,
           type: node.data.type as string,
-          fields: (node.data.fields as any[]).map(f => f.id)
+          fields: ((node.data.fields as any[]) || []).map(f => f.id)
         });
       } else if (node.type === 'ruleNode') {
         newRules.push({
@@ -299,12 +432,28 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
       }
     });
 
+    // Sanitiza nodes para persistir apenas os dados do formulário sem funções
+    const sanitizedNodes = nodes.map(node => {
+      const cleanData = { ...node.data };
+      delete cleanData.onDelete;
+      delete cleanData.onDuplicate;
+      delete cleanData.onAddNext;
+      delete cleanData.onConnectTo;
+      delete cleanData.onDisconnect;
+      delete cleanData.availableNodes;
+      delete cleanData.connectedTargets;
+      return {
+        ...node,
+        data: cleanData
+      };
+    });
+
     onSave({
-      ...config, // Keep original fields or other things
+      ...config,
       fields: fieldsDict,
       screens: newScreens,
       rules: newRules,
-      nodes,
+      nodes: sanitizedNodes,
       edges
     });
   };
@@ -328,7 +477,7 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
       {/* Main Flow Canvas */}
       <div style={{ flex: 1, position: 'relative' }}>
         <ReactFlow
-          nodes={nodes}
+          nodes={enrichedNodes}
           edges={edges}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
@@ -343,6 +492,7 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
           <Background color="#ccc" gap={16} />
           <Controls />
           
+          {/* Barra de Ações Rápidas Superior (Estilo n8n) */}
           <Panel position="top-left" style={{ background: '#fff', padding: '10px 14px', borderRadius: '10px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', display: 'flex', gap: '8px', alignItems: 'center' }}>
             <button 
               onClick={handleLoadBranchingTemplate} 
@@ -352,14 +502,14 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
               <GitBranch size={16} /> 🌿 Ramificar Fluxo (Com Switches)
             </button>
             <div style={{ width: '1px', height: '24px', background: '#E5E7EB', margin: '0 4px' }}></div>
+            <button onClick={addScreenNode} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F0FDF4', border: '1.5px solid #BBF7D0', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 700, color: '#166534' }}>
+              <Layers size={15} color={primaryColor} /> + Nova Pergunta (Card)
+            </button>
             <button onClick={handleAddSwitch} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#EFF6FF', border: '1.5px solid #93C5FD', borderRadius: '6px', color: '#1E40AF', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}>
               <GitBranch size={15} color="#2563EB" /> + Ramificação (Switch)
             </button>
-            <button onClick={addScreenNode} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}>
-              <Layers size={15} color={primaryColor} /> + Tela
-            </button>
-            <button onClick={addRuleNode} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}>
-              <GitBranch size={15} color="#8B5CF6" /> + Regra Clínica
+            <button onClick={addRuleNode} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F5F3FF', border: '1px solid #DDD6FE', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 600, color: '#6D28D9' }}>
+              <Sparkles size={15} color="#8B5CF6" /> + Regra Clínica
             </button>
             <div style={{ width: '1px', height: '24px', background: '#E5E7EB', margin: '0 4px' }}></div>
             <button onClick={() => setIsFieldManagerOpen(true)} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', background: '#F3F4F6', border: '1px solid #E5E7EB', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 500 }}>
@@ -367,11 +517,18 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
             </button>
           </Panel>
 
+          {/* Dica de Usabilidade Flutuante no Topo */}
+          <Panel position="top-center" style={{ background: 'rgba(255, 255, 255, 0.95)', backdropFilter: 'blur(4px)', padding: '6px 14px', borderRadius: '20px', border: '1px solid #E2E8F0', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', color: '#475569', fontWeight: 500 }}>
+            <HelpCircle size={14} color="#3B82F6" />
+            <span><strong>Dica Fácil:</strong> Cada card tem botões para <strong>Excluir</strong> (lixeira), <strong>Duplicar</strong> e <strong>Ligar a outro card</strong> com 1 clique.</span>
+          </Panel>
+
+          {/* Painel Superior Direito */}
           <Panel position="top-right" style={{ background: '#fff', padding: '8px', borderRadius: '8px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)', display: 'flex', gap: '8px' }}>
             <button 
               onClick={onLayout} 
               style={{ background: '#F3F4F6', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '36px', height: '36px', borderRadius: '6px', color: '#4B5563', border: '1px solid #E5E7EB', cursor: 'pointer' }}
-              title="Organizar Mapa"
+              title="Organizar Mapa Automático"
             >
               <LayoutTemplate size={18} />
             </button>
