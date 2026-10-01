@@ -141,6 +141,12 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     [setEdges]
   );
 
+  const onEdgeClick = useCallback((_: React.MouseEvent, edge: Edge) => {
+    if (confirm('Deseja desconectar esta ligação entre os cards?')) {
+      setEdges((eds) => eds.filter((e) => e.id !== edge.id));
+    }
+  }, [setEdges]);
+
   const onNodeClick = useCallback((_: React.MouseEvent, node: Node) => {
     setSelectedNodeId(node.id);
   }, []);
@@ -327,6 +333,8 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
+          onEdgeClick={onEdgeClick}
+          defaultEdgeOptions={{ interactionWidth: 25 }}
           nodeTypes={nodeTypes}
           onNodeClick={onNodeClick}
           onPaneClick={onPaneClick}
