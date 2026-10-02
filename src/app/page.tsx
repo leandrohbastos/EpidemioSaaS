@@ -97,14 +97,24 @@ function PrivacyIllustration() {
   );
 }
 
-export default function Home() {
+export interface HomeProps {
+  forceMode?: 'triagem' | 'aprender' | 'quiz';
+  initialScreen?: ScreenId;
+}
+
+export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
   const [loading, setLoading] = useState(true);
   const [slug, setSlug] = useState('arari');
   const [themeColors, setThemeColors] = useState({ primary: '#2A6E4B', secondary: '#C97B4B' });
   const [municipalityName, setMunicipalityName] = useState('Arari');
+  const [modulosAtivos, setModulosAtivos] = useState<string[]>(['triagem', 'aprendizado']);
+  const [isTriagemRoute, setIsTriagemRoute] = useState(forceMode === 'triagem');
+  const [isAprenderRoute, setIsAprenderRoute] = useState(forceMode === 'aprender' || forceMode === 'quiz');
 
   // Navegação
-  const [currentScreen, setCurrentScreen] = useState<ScreenId>('WELCOME');
+  const [currentScreen, setCurrentScreen] = useState<ScreenId>(
+    initialScreen || (forceMode === 'triagem' ? 'PRIVACY' : (forceMode === 'quiz' ? 'HUB_QUIZ' : (forceMode === 'aprender' ? 'HUB' : 'WELCOME')))
+  );
   const [screenHistory, setScreenHistory] = useState<ScreenId[]>([]);
   const [isInactive, setIsInactive] = useState(false);
   const [inactiveMessage, setInactiveMessage] = useState('');
@@ -183,13 +193,30 @@ export default function Home() {
         try {
           const searchParams = new URLSearchParams(window.location.search);
           const fluxoParam = (searchParams.get('f') || searchParams.get('modo') || '').toLowerCase();
-          if (['aprender', 'educativo', 'quiz', 'hub'].includes(fluxoParam)) {
+
+          const triagemActive = wsSlug === 'triagem' || forceMode === 'triagem' || ['autoexame', 'triagem', 'exame'].includes(fluxoParam);
+          const isQuizDirect = wsSlug === 'quiz' || wsSlug === 'quiz-educativo' || forceMode === 'quiz' || fluxoParam === 'quiz';
+          const aprenderActive = wsSlug === 'aprender' || isQuizDirect || forceMode === 'aprender' || ['aprender', 'educativo', 'quiz', 'hub'].includes(fluxoParam);
+
+          setIsTriagemRoute(triagemActive);
+          setIsAprenderRoute(aprenderActive);
+
+          if (isQuizDirect) {
+            setCurrentScreen('HUB_QUIZ');
+          } else if (aprenderActive) {
             setCurrentScreen('HUB');
+          } else if (triagemActive) {
+            setCurrentScreen('PRIVACY');
           }
 
           const res = await fetch(`/api/form?slug=${pathParts[0] || 'arari'}${wsSlug ? '&workspace=' + wsSlug : ''}&t=${Date.now()}`, { cache: 'no-store' });
           if (res.ok) {
             const data = await res.json();
+
+            // Salva módulos ativos do município
+            if (Array.isArray(data.modulosAtivos)) {
+              setModulosAtivos(data.modulosAtivos);
+            }
 
             // Se o formulário/fluxo estiver desativado pelo município
             if (data.ativo === false) {
@@ -224,23 +251,15 @@ export default function Home() {
             };
             setFormConfig(mergedConfig);
 
-            // Se o workspace possui telas e não usa WELCOME como raiz, inicia na primeira tela
-            if (mergedConfig.screens && mergedConfig.screens.length > 0 && !mergedConfig.screens.some((s: any) => s.id === 'WELCOME')) {
+            // Ajusta tela inicial caso seja rota específica
+            if (isQuizDirect) {
+              setCurrentScreen('HUB_QUIZ');
+            } else if (isAprenderRoute) {
+              setCurrentScreen('HUB');
+            } else if (isTriagemRoute) {
+              setCurrentScreen('PRIVACY');
+            } else if (mergedConfig.screens && mergedConfig.screens.length > 0 && !mergedConfig.screens.some((s: any) => s.id === 'WELCOME')) {
               setCurrentScreen(mergedConfig.screens[0].id as ScreenId);
-            }
-
-            // Se o usuário entrou com parâmetro direto de triagem (?f=triagem ou ?modo=autoexame)
-            if (['autoexame', 'triagem', 'exame'].includes(fluxoParam)) {
-              if (mergedConfig.nodes && mergedConfig.edges && mergedConfig.edges.length > 0) {
-                const welcomeEdge = mergedConfig.edges.find((e: any) => e.source === 'WELCOME');
-                if (welcomeEdge && welcomeEdge.target) {
-                  setCurrentScreen(welcomeEdge.target as ScreenId);
-                } else {
-                  setCurrentScreen('PROFILE');
-                }
-              } else {
-                setCurrentScreen('PRIVACY');
-              }
             }
 
             // Update Document Title and Favicon dynamically based on Municipality
@@ -837,77 +856,133 @@ export default function Home() {
               <span className="app-logo-text" style={{ fontSize: 17, marginTop: 8, letterSpacing: 2 }}>DES-MANCHAR</span>
             </div>
 
+            {/* Hero de Boas-vindas adaptativo */}
             <div className="welcome-hero" style={{ padding: '0 0 20px' }}>
               <WelcomeIllustration />
-              <h1 className="welcome-title" style={{ fontSize: 32, marginBottom: 12 }}>
-                Bem-vindo(a) ao<br />Des-Manchar!
+              <h1 className="welcome-title" style={{ fontSize: 30, marginBottom: 12 }}>
+                {isTriagemRoute ? 'Autoexame de Hanseníase' : 'Bem-vindo(a) ao\nDes-Manchar!'}
               </h1>
-              <p className="welcome-subtitle" style={{ fontSize: 17, lineHeight: 1.6, maxWidth: 440 }}>
-                Orientação em saúde simples, gratuita e confiável. Escolha como deseja continuar abaixo:
+              <p className="welcome-subtitle" style={{ fontSize: 16, lineHeight: 1.6, maxWidth: 440 }}>
+                {isTriagemRoute
+                  ? `Avaliação clínica preventiva em saúde da rede municipal de ${municipalityName}. Identifique sinais precoces de manchas e perda de sensibilidade.`
+                  : 'Orientação em saúde simples, gratuita e confiável. Escolha como deseja continuar abaixo:'}
               </p>
             </div>
 
             {/* Ações Separadas e Evidentes: Autoexame vs Quero Aprender */}
-            <div className="welcome-cards-container">
-              {/* Card 1: Fazer Autoexame */}
-              <div className="welcome-action-card autoexame" onClick={handleStartTriage}>
-                <div className="welcome-card-header">
-                  <span className="welcome-card-icon">🩺</span>
-                  <div>
-                    <h2 className="welcome-card-title">1. Fazer Autoexame Guiado</h2>
-                  </div>
-                </div>
-                <div className="welcome-card-badge green">
-                  ⏱️ 3 a 5 minutos · Orientação Clínica
-                </div>
-                <p className="welcome-card-desc">
-                  Avalie manchas na pele, dormências ou perda de sensibilidade. No final, indicamos o posto de saúde mais próximo de você.
-                </p>
-                <button 
-                  type="button" 
-                  className="welcome-card-btn primary"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleStartTriage();
-                  }}
-                >
-                  Começar Autoexame →
-                </button>
-              </div>
+            {(() => {
+              const hasTriagem = modulosAtivos.includes('triagem');
+              const hasAprendizado = modulosAtivos.includes('aprendizado');
 
-              {/* Card 2: Quero Aprender */}
-              <div className="welcome-action-card aprender" onClick={() => navigateTo('HUB')}>
-                <div className="welcome-card-header">
-                  <span className="welcome-card-icon">📚</span>
-                  <div>
-                    <h2 className="welcome-card-title">2. Só Quero Aprender</h2>
+              // Se a rota for estritamente de triagem (/triagem), NUNCA exibe Quiz ou Aprender
+              if (isTriagemRoute) {
+                return (
+                  <div style={{ width: '100%', maxWidth: 460 }}>
+                    <div className="welcome-action-card autoexame" onClick={handleStartTriage} style={{ cursor: 'pointer' }}>
+                      <div className="welcome-card-header">
+                        <span className="welcome-card-icon">🩺</span>
+                        <div>
+                          <h2 className="welcome-card-title">Iniciar Autoexame Clínico</h2>
+                        </div>
+                      </div>
+                      <div className="welcome-card-badge green">
+                        ⏱️ 3 a 5 minutos · Totalmente Confidencial
+                      </div>
+                      <p className="welcome-card-desc">
+                        Avalie manchas na pele, dormências ou perda de sensibilidade. Ao final, indicaremos o posto de saúde mais próximo de você em {municipalityName}.
+                      </p>
+                      <button 
+                        type="button" 
+                        className="welcome-card-btn primary"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleStartTriage();
+                        }}
+                      >
+                        Começar Autoexame Agora →
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <div className="welcome-card-badge blue">
-                  💡 Informativo · Mitos e Cuidados
-                </div>
-                <p className="welcome-card-desc">
-                  Tire dúvidas sobre a doença, como se pega, tratamento gratuito no SUS, assista vídeos explicativos e participe do quiz educativo.
-                </p>
-                <button type="button" className="welcome-card-btn secondary">
-                  Acessar Espaço Educativo →
-                </button>
-              </div>
-            </div>
+                );
+              }
 
-            {/* Links Diretos Úteis */}
-            <div style={{ marginTop: 24, padding: '12px 16px', background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: 12, width: '100%', textAlign: 'center' }}>
-              <p style={{ fontSize: 13, color: '#4B5563', fontWeight: 600, marginBottom: 6 }}>Links Diretos para Compartilhar:</p>
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
-                <a href={`/${slug}/triagem`} style={{ fontSize: 13, color: 'var(--primary)', fontWeight: 700, textDecoration: 'none' }}>
-                  🩺 Link do Autoexame
-                </a>
-                <span style={{ color: '#D1D5DB' }}>•</span>
-                <a href={`/${slug}/aprender`} style={{ fontSize: 13, color: '#2563EB', fontWeight: 700, textDecoration: 'none' }}>
-                  📚 Link do Espaço Educativo
-                </a>
-              </div>
-            </div>
+              return (
+                <>
+                  <div className="welcome-cards-container">
+                    {/* Card 1: Fazer Autoexame (Apenas se o módulo estiver ativo) */}
+                    {hasTriagem && (
+                      <div className="welcome-action-card autoexame" onClick={handleStartTriage}>
+                        <div className="welcome-card-header">
+                          <span className="welcome-card-icon">🩺</span>
+                          <div>
+                            <h2 className="welcome-card-title">1. Fazer Autoexame Guiado</h2>
+                          </div>
+                        </div>
+                        <div className="welcome-card-badge green">
+                          ⏱️ 3 a 5 minutos · Orientação Clínica
+                        </div>
+                        <p className="welcome-card-desc">
+                          Avalie manchas na pele, dormências ou perda de sensibilidade. No final, indicamos o posto de saúde mais próximo de você.
+                        </p>
+                        <button 
+                          type="button" 
+                          className="welcome-card-btn primary"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleStartTriage();
+                          }}
+                        >
+                          Começar Autoexame →
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Card 2: Quero Aprender (Apenas se o módulo educativo estiver ativo) */}
+                    {hasAprendizado && (
+                      <div className="welcome-action-card aprender" onClick={() => navigateTo('HUB')}>
+                        <div className="welcome-card-header">
+                          <span className="welcome-card-icon">📚</span>
+                          <div>
+                            <h2 className="welcome-card-title">{hasTriagem ? '2. Só Quero Aprender' : 'Espaço Educativo & Quiz'}</h2>
+                          </div>
+                        </div>
+                        <div className="welcome-card-badge blue">
+                          💡 Informativo · Mitos e Cuidados
+                        </div>
+                        <p className="welcome-card-desc">
+                          Tire dúvidas sobre a doença, como se pega, tratamento gratuito no SUS, assista vídeos explicativos e participe do quiz educativo.
+                        </p>
+                        <button type="button" className="welcome-card-btn secondary">
+                          Acessar Espaço Educativo →
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Links Diretos Úteis (Só exibe os módulos que estiverem realmente ativos) */}
+                  {(hasTriagem || hasAprendizado) && (
+                    <div style={{ marginTop: 24, padding: '12px 16px', background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: 12, width: '100%', textAlign: 'center' }}>
+                      <p style={{ fontSize: 13, color: '#4B5563', fontWeight: 600, marginBottom: 6 }}>Links Diretos para Compartilhar:</p>
+                      <div style={{ display: 'flex', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
+                        {hasTriagem && (
+                          <a href={`/${slug}/triagem`} style={{ fontSize: 13, color: 'var(--primary)', fontWeight: 700, textDecoration: 'none' }}>
+                            🩺 Link do Autoexame
+                          </a>
+                        )}
+                        {hasTriagem && hasAprendizado && (
+                          <span style={{ color: '#D1D5DB' }}>•</span>
+                        )}
+                        {hasAprendizado && (
+                          <a href={`/${slug}/aprender`} style={{ fontSize: 13, color: '#2563EB', fontWeight: 700, textDecoration: 'none' }}>
+                            📚 Link do Espaço Educativo
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 20, textAlign: 'center', lineHeight: 1.5 }}>
               Município de <strong>{municipalityName}</strong> · Ferramenta preventiva do SUS
@@ -1041,7 +1116,7 @@ export default function Home() {
                     </div>
 
                     {/* Feedback amigável caso selecione aprender/curiosidade */}
-                    {isProfileScreen && isCuriositySelected && (
+                    {isProfileScreen && isCuriositySelected && modulosAtivos.includes('aprendizado') && !isTriagemRoute && (
                       <div style={{ marginTop: 14, padding: '16px 18px', background: '#EFF6FF', border: '2px solid #3B82F6', borderRadius: 16, display: 'flex', gap: 12, alignItems: 'center' }}>
                         <span style={{ fontSize: 28, flexShrink: 0 }}>💡</span>
                         <div>
@@ -1073,13 +1148,13 @@ export default function Home() {
                     className="btn btn-primary btn-nav-next" 
                     onClick={() => navigateToNextDynamic()}
                   >
-                    {isProfileScreen && isCuriositySelected 
+                    {isProfileScreen && isCuriositySelected && modulosAtivos.includes('aprendizado') && !isTriagemRoute
                       ? 'Acessar Espaço Educativo →' 
                       : 'Próximo →'
                     }
                   </button>
                 </div>
-                {isProfileScreen && (
+                {isProfileScreen && modulosAtivos.includes('aprendizado') && !isTriagemRoute && (
                   <div style={{ marginTop: 18, textAlign: 'center' }}>
                     <button
                       type="button"
@@ -1554,33 +1629,35 @@ export default function Home() {
               <span className="app-logo-text" style={{ fontSize: 14, marginTop: 4 }}>DES-MANCHAR</span>
             </div>
 
-            {/* Card para quem quiser fazer o autoexame */}
-            <div 
-              onClick={handleStartTriage}
-              style={{
-                background: 'linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%)',
-                border: '2px solid #10B981',
-                borderRadius: 18,
-                padding: '16px 18px',
-                marginBottom: 24,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 14,
-                boxShadow: '0 2px 8px rgba(16, 185, 129, 0.15)'
-              }}
-            >
-              <span style={{ fontSize: 32 }}>🩺</span>
-              <div style={{ flex: 1 }}>
-                <strong style={{ fontSize: 16, color: '#065F46', display: 'block' }}>
-                  Quer fazer a autoavaliação de pele?
-                </strong>
-                <span style={{ fontSize: 14, color: '#047857' }}>
-                  Responda de 3 a 5 min e veja a UBS mais próxima.
-                </span>
+            {/* Card para quem quiser fazer o autoexame (apenas se triagem estiver habilitada e não em modo exclusivo) */}
+            {modulosAtivos.includes('triagem') && !isAprenderRoute && (
+              <div 
+                onClick={handleStartTriage}
+                style={{
+                  background: 'linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%)',
+                  border: '2px solid #10B981',
+                  borderRadius: 18,
+                  padding: '16px 18px',
+                  marginBottom: 24,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 14,
+                  boxShadow: '0 2px 8px rgba(16, 185, 129, 0.15)'
+                }}
+              >
+                <span style={{ fontSize: 32 }}>🩺</span>
+                <div style={{ flex: 1 }}>
+                  <strong style={{ fontSize: 16, color: '#065F46', display: 'block' }}>
+                    Quer fazer a autoavaliação de pele?
+                  </strong>
+                  <span style={{ fontSize: 14, color: '#047857' }}>
+                    Responda de 3 a 5 min e veja a UBS mais próxima.
+                  </span>
+                </div>
+                <span style={{ fontSize: 20, color: '#065F46', fontWeight: 800 }}>→</span>
               </div>
-              <span style={{ fontSize: 20, color: '#065F46', fontWeight: 800 }}>→</span>
-            </div>
+            )}
 
             <h1 className="screen-title" style={{ textAlign: 'center', fontSize: 26, marginBottom: 16 }}>
               Escolha um tema para aprender:

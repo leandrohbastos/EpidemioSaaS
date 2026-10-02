@@ -93,25 +93,6 @@ export default function TriagemPage() {
     );
   }
 
-  // Renderiza o componente Home com parâmetro forçando modo triagem
-  // O URL já terá f=autoexame via search params, mas como fallback
-  // setamos o modo diretamente
-  return (
-    <>
-      {/* Injeta parâmetro via URL para que o Home abra direto no fluxo de triagem */}
-      <script
-        dangerouslySetInnerHTML={{
-          __html: `
-            if (!window.location.search.includes('f=')) {
-              const url = new URL(window.location.href);
-              url.searchParams.set('f', 'autoexame');
-              url.searchParams.set('modo', 'triagem');
-              window.history.replaceState({}, '', url.toString());
-            }
-          `,
-        }}
-      />
-      <Home />
-    </>
-  );
+  // Renderiza o componente Home forçando modo exclusivo de triagem clínica
+  return <Home forceMode="triagem" initialScreen="PRIVACY" />;
 }

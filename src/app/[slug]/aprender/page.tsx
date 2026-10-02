@@ -93,22 +93,6 @@ export default function AprenderPage() {
     );
   }
 
-  // Renderiza o componente Home com parâmetro forçando modo educativo (HUB)
-  return (
-    <>
-      <script
-        dangerouslySetInnerHTML={{
-          __html: `
-            if (!window.location.search.includes('f=')) {
-              const url = new URL(window.location.href);
-              url.searchParams.set('f', 'aprender');
-              url.searchParams.set('modo', 'educativo');
-              window.history.replaceState({}, '', url.toString());
-            }
-          `,
-        }}
-      />
-      <Home />
-    </>
-  );
+  // Renderiza o componente Home forçando modo exclusivo educativo
+  return <Home forceMode="aprender" initialScreen="HUB" />;
 }

@@ -74,18 +74,32 @@ export async function GET(request: Request) {
     }
 
     // Verificar se o módulo solicitado está habilitado para este município
-    const modulosAtivos: string[] = (municipality as any).modulosAtivos || ['triagem', 'aprendizado'];
+    let modulosAtivos: string[] = ['triagem', 'aprendizado'];
+    if (municipality.modulosAtivos) {
+      if (Array.isArray(municipality.modulosAtivos)) {
+        modulosAtivos = municipality.modulosAtivos as string[];
+      } else if (typeof municipality.modulosAtivos === 'string') {
+        try {
+          modulosAtivos = JSON.parse(municipality.modulosAtivos);
+        } catch {
+          modulosAtivos = ['triagem', 'aprendizado'];
+        }
+      }
+    }
     const moduloPadrao: string = (municipality as any).moduloPadrao || 'triagem';
 
-    if (moduloSolicitado && !modulosAtivos.includes(moduloSolicitado)) {
+    // Normaliza chave de módulo ('quiz' mapeia para 'aprendizado')
+    const normalizedModulo = moduloSolicitado === 'quiz' ? 'aprendizado' : moduloSolicitado;
+
+    if (normalizedModulo && !modulosAtivos.includes(normalizedModulo)) {
       return NextResponse.json({
         ativo: false,
         moduloInativo: true,
         moduloSolicitado,
-        error: moduloSolicitado === 'triagem'
+        error: normalizedModulo === 'triagem'
           ? 'O módulo de Autoexame Clínico não está habilitado para este município.'
-          : moduloSolicitado === 'aprendizado'
-            ? 'O Espaço Educativo não está habilitado para este município.'
+          : (normalizedModulo === 'aprendizado' || normalizedModulo === 'quiz')
+            ? 'O Espaço Educativo e Quiz não está habilitado para este município.'
             : `O módulo "${moduloSolicitado}" não está habilitado para este município.`,
         municipality: {
           id: municipality.id,
@@ -129,6 +143,54 @@ export async function GET(request: Request) {
           }
         }, {
           status: 404,
+          headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' }
+        });
+      }
+
+      // Validação de módulo ativo no nível do workspace
+      const isQuizWs = workspace.tipo === 'quiz' || cleanWsSlug.includes('quiz') || cleanWsSlug.includes('aprender');
+      const isTriagemWs = workspace.tipo === 'formulario' || cleanWsSlug === 'triagem';
+
+      if (isQuizWs && !modulosAtivos.includes('aprendizado')) {
+        return NextResponse.json({
+          ativo: false,
+          moduloInativo: true,
+          workspaceNome: workspace.nome,
+          error: 'O Espaço Educativo e Quiz está desativado pelo município.',
+          municipality: {
+            id: municipality.id,
+            slug: municipality.slug,
+            nome: municipality.nome,
+            uf: municipality.uf,
+            theme: {
+              primaryColor: municipality.corPrincipal || '#2E7D5B',
+              secondaryColor: municipality.corSecundaria || '#D98E6A',
+            },
+          }
+        }, {
+          status: 200,
+          headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' }
+        });
+      }
+
+      if (isTriagemWs && !modulosAtivos.includes('triagem')) {
+        return NextResponse.json({
+          ativo: false,
+          moduloInativo: true,
+          workspaceNome: workspace.nome,
+          error: 'O módulo de Autoexame Clínico está desativado pelo município.',
+          municipality: {
+            id: municipality.id,
+            slug: municipality.slug,
+            nome: municipality.nome,
+            uf: municipality.uf,
+            theme: {
+              primaryColor: municipality.corPrincipal || '#2E7D5B',
+              secondaryColor: municipality.corSecundaria || '#D98E6A',
+            },
+          }
+        }, {
+          status: 200,
           headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' }
         });
       }

@@ -65,7 +65,9 @@ export default function SlugPage() {
           return;
         }
 
-        const modulosAtivos: string[] = data.modulosAtivos || ['triagem', 'aprendizado'];
+        const modulosAtivos: string[] = Array.isArray(data.modulosAtivos)
+          ? data.modulosAtivos
+          : ['triagem', 'aprendizado'];
         const moduloPadrao: string = data.moduloPadrao || 'triagem';
 
         const hasTriagem = modulosAtivos.includes('triagem');
