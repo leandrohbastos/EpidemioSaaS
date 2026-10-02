@@ -38,6 +38,8 @@ model Municipality {
   contatoEmail   String?           @map("contato_email")
   contatoTelefone String?          @map("contato_telefone")
   ativo          Boolean           @default(true)
+  modulosAtivos    String[]         @default(["triagem", "aprendizado"]) @map("modulos_ativos") // Módulos habilitados pelo Super Admin
+  moduloPadrao     String           @default("triagem") @map("modulo_padrao") // Módulo padrão quando acessa /[slug] raiz
   configFormulario Json?           @map("config_formulario") // Estrutura visual e perguntas do form
   configRegras     Json?           @map("config_regras")     // Regras lógicas de triagem e pontuação
   motorVersao        EngineMode      @default(v1) @map("motor_versao")

@@ -61,7 +61,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Payload inválido.' }, { status: 400 });
     }
 
-    const { nome, uf, slug, corPrincipal, corSecundaria, contatoEmail, contatoTelefone, logoUrl, selectedTemplates } = body;
+    const { nome, uf, slug, corPrincipal, corSecundaria, contatoEmail, contatoTelefone, logoUrl, selectedTemplates, modulosAtivos, moduloPadrao } = body;
+
+    // Chaves de módulos válidas no sistema
+    const MODULOS_VALIDOS = ['triagem', 'aprendizado', 'dengue', 'tuberculose'];
 
     if (!nome || !uf || !slug) {
       return NextResponse.json({ error: 'Nome, UF e slug são obrigatórios.' }, { status: 400 });
@@ -81,6 +84,14 @@ export async function POST(request: Request) {
     const { AVAILABLE_TEMPLATES } = await import('@/lib/templates');
     const { defaultFormConfig } = await import('@/lib/defaultFormConfig');
 
+    // Validar e sanitizar modulosAtivos se fornecido
+    const sanitizedModulos = Array.isArray(modulosAtivos)
+      ? modulosAtivos.filter((m: string) => MODULOS_VALIDOS.includes(m))
+      : ['triagem', 'aprendizado'];
+    const sanitizedModuloPadrao = (moduloPadrao && MODULOS_VALIDOS.includes(moduloPadrao))
+      ? moduloPadrao
+      : 'triagem';
+
     const municipality = await prisma.municipality.create({
       data: {
         nome: String(nome).trim().substring(0, 100),
@@ -92,6 +103,8 @@ export async function POST(request: Request) {
         contatoTelefone: contatoTelefone ? String(contatoTelefone).trim().substring(0, 30) : null,
         configFormulario: defaultFormConfig,
         logoUrl: logoUrl ? String(logoUrl).trim().substring(0, 300) : null,
+        modulosAtivos: sanitizedModulos,
+        moduloPadrao: sanitizedModuloPadrao,
         ativo: true,
       },
     });
@@ -154,7 +167,10 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'Payload inválido.' }, { status: 400 });
     }
 
-    const { id, nome, uf, corPrincipal, corSecundaria, contatoEmail, contatoTelefone, logoUrl, ativo } = body;
+    const { id, nome, uf, corPrincipal, corSecundaria, contatoEmail, contatoTelefone, logoUrl, ativo, modulosAtivos, moduloPadrao } = body;
+
+    // Chaves de módulos válidas no sistema
+    const MODULOS_VALIDOS = ['triagem', 'aprendizado', 'dengue', 'tuberculose'];
 
     if (!id || typeof id !== 'string') {
       return NextResponse.json({ error: 'ID do município é obrigatório.' }, { status: 400 });
@@ -169,6 +185,14 @@ export async function PATCH(request: Request) {
     if (contatoTelefone !== undefined) updateData.contatoTelefone = contatoTelefone ? String(contatoTelefone).trim().substring(0, 30) : null;
     if (logoUrl !== undefined) updateData.logoUrl = logoUrl ? String(logoUrl).trim().substring(0, 300) : null;
     if (ativo !== undefined) updateData.ativo = Boolean(ativo);
+    if (modulosAtivos !== undefined) {
+      updateData.modulosAtivos = Array.isArray(modulosAtivos)
+        ? modulosAtivos.filter((m: string) => MODULOS_VALIDOS.includes(m))
+        : undefined;
+    }
+    if (moduloPadrao !== undefined && MODULOS_VALIDOS.includes(moduloPadrao)) {
+      updateData.moduloPadrao = moduloPadrao;
+    }
 
     const municipality = await prisma.municipality.update({
       where: { id },

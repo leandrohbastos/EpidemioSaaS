@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Shield, LogOut, LayoutDashboard, Building2, Users, Plus,
   AlertCircle, TrendingUp, Activity, UserCheck, X, Eye, EyeOff, FileText, Download,
-  Layers, GitBranch, CheckCircle2, Sparkles, HelpCircle
+  Layers, GitBranch, CheckCircle2, Sparkles, HelpCircle, Copy, ToggleLeft, ToggleRight, Link2
 } from 'lucide-react';
 import Link from 'next/link';
 import AdminReportsView from '@/components/AdminReportsView';
@@ -55,6 +55,8 @@ interface Municipality {
   contatoEmail?: string;
   contatoTelefone?: string;
   logoUrl?: string;
+  modulosAtivos?: string[];
+  moduloPadrao?: string;
   createdAt: string;
   workspaces?: WorkspaceItem[];
   _count: { sessions: number; adminUsers: number; healthUnits: number; qrSources: number; workspaces?: number };
@@ -103,6 +105,14 @@ export default function AdminPage() {
   const [selectedTemplateKey, setSelectedTemplateKey] = useState<string>('dengue');
   const [templateSending, setTemplateSending] = useState(false);
 
+  // Definição global dos módulos disponíveis no sistema
+  const MODULOS_DISPONIVEIS = [
+    { key: 'triagem', label: '🩺 Triagem (Autoexame Clínico)', color: '#2E7D5B', rota: 'triagem' },
+    { key: 'aprendizado', label: '📚 Espaço Educativo (Quiz & Mitos)', color: '#2563EB', rota: 'aprender' },
+    { key: 'dengue', label: '🦟 Arboviroses (Dengue)', color: '#DC2626', rota: 'dengue' },
+    { key: 'tuberculose', label: '🫁 Tuberculose (Respiratório)', color: '#0284C7', rota: 'tuberculose' },
+  ];
+
   const INITIAL_MUNI_FORM = {
     nome: '',
     uf: '',
@@ -113,6 +123,8 @@ export default function AdminPage() {
     contatoTelefone: '',
     logoUrl: '',
     selectedTemplates: ['hanseniase', 'dengue', 'tuberculose', 'quiz'] as string[],
+    modulosAtivos: ['triagem', 'aprendizado'] as string[],
+    moduloPadrao: 'triagem',
   };
 
   const [muniForm, setMuniForm] = useState(INITIAL_MUNI_FORM);
@@ -318,6 +330,36 @@ export default function AdminPage() {
       body: JSON.stringify({ id, ativo: !ativo }),
     });
     fetchAll();
+  };
+
+  // Toggle individual de módulo de um município (liga/desliga no banco)
+  const toggleModuloMunicipio = async (muniId: string, moduloKey: string, currentModulos: string[]) => {
+    const isActive = currentModulos.includes(moduloKey);
+    const newModulos = isActive
+      ? currentModulos.filter(m => m !== moduloKey)
+      : [...currentModulos, moduloKey];
+
+    await fetch('/api/admin/municipios', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ id: muniId, modulosAtivos: newModulos }),
+    });
+    fetchAll();
+  };
+
+  // Copiar link para clipboard
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text).then(() => {
+      // Feedback temporário visual (pode melhorar com toast futuramente)
+    }).catch(() => {
+      // Fallback para browsers antigos
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    });
   };
 
   const deleteUsuario = async (id: string) => {
@@ -583,9 +625,9 @@ export default function AdminPage() {
                   <tr>
                     <th>Município</th>
                     <th>Slug</th>
+                    <th>Módulos Habilitados</th>
                     <th>Modelos Ativos</th>
                     <th>Triagens</th>
-                    <th>Unidades</th>
                     <th>Status</th>
                     <th>Ações</th>
                   </tr>
@@ -594,7 +636,11 @@ export default function AdminPage() {
                   {municipalities.length === 0 ? (
                     <tr><td colSpan={7} style={{ textAlign: 'center', color: '#9CA3AF', padding: 40 }}>Nenhum município cadastrado.</td></tr>
                   ) : (
-                    municipalities.map(m => (
+                    municipalities.map(m => {
+                      const muniModulos = m.modulosAtivos || ['triagem', 'aprendizado'];
+                      const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
+
+                      return (
                       <tr key={m.id}>
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -606,6 +652,67 @@ export default function AdminPage() {
                           </div>
                         </td>
                         <td><code style={{ fontSize: 13, background: '#F3F4F6', padding: '2px 8px', borderRadius: 4 }}>/{m.slug}</code></td>
+
+                        {/* === NOVA COLUNA: Módulos com Toggles e Links === */}
+                        <td>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {MODULOS_DISPONIVEIS.slice(0, 2).map(mod => {
+                              const isActive = muniModulos.includes(mod.key);
+                              const linkUrl = `${baseUrl}/${m.slug}/${mod.rota}`;
+                              return (
+                                <div key={mod.key} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                  <button
+                                    onClick={() => toggleModuloMunicipio(m.id, mod.key, muniModulos)}
+                                    title={isActive ? `Desativar ${mod.label}` : `Ativar ${mod.label}`}
+                                    style={{
+                                      background: 'none',
+                                      border: 'none',
+                                      cursor: 'pointer',
+                                      padding: 0,
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      color: isActive ? mod.color : '#D1D5DB',
+                                      transition: 'color 0.2s',
+                                    }}
+                                  >
+                                    {isActive ? <ToggleRight size={22} /> : <ToggleLeft size={22} />}
+                                  </button>
+                                  <span style={{
+                                    fontSize: 11,
+                                    fontWeight: 600,
+                                    color: isActive ? mod.color : '#9CA3AF',
+                                    flex: 1,
+                                    whiteSpace: 'nowrap',
+                                  }}>
+                                    {mod.key === 'triagem' ? '🩺 Triagem' : '📚 Educativo'}
+                                  </span>
+                                  {isActive && (
+                                    <button
+                                      onClick={() => copyToClipboard(linkUrl)}
+                                      title={`Copiar link: ${linkUrl}`}
+                                      style={{
+                                        background: '#F3F4F6',
+                                        border: '1px solid #E5E7EB',
+                                        borderRadius: 4,
+                                        padding: '2px 5px',
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 3,
+                                        fontSize: 10,
+                                        color: '#6B7280',
+                                      }}
+                                    >
+                                      <Copy size={10} />
+                                      Link
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </td>
+
                         <td>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                             {m.workspaces && m.workspaces.length > 0 ? (
@@ -643,7 +750,6 @@ export default function AdminPage() {
                           </div>
                         </td>
                         <td style={{ fontWeight: 600 }}>{m._count.sessions}</td>
-                        <td>{m._count.healthUnits}</td>
                         <td>
                           <span className={`badge ${m.ativo ? 'badge-green' : 'badge-gray'}`}>
                             {m.ativo ? 'Ativo' : 'Inativo'}
@@ -679,6 +785,8 @@ export default function AdminPage() {
                                   contatoTelefone: m.contatoTelefone || '',
                                   logoUrl: m.logoUrl || '',
                                   selectedTemplates: ['hanseniase', 'dengue', 'tuberculose', 'quiz'],
+                                  modulosAtivos: m.modulosAtivos || ['triagem', 'aprendizado'],
+                                  moduloPadrao: m.moduloPadrao || 'triagem',
                                 });
                                 setShowMuniModal(true);
                               }}
@@ -695,7 +803,8 @@ export default function AdminPage() {
                           </div>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -875,6 +984,79 @@ export default function AdminPage() {
                 </div>
               </div>
             )}
+
+            {/* Seção: Módulos Habilitados para o Cidadão */}
+            <div style={{ marginBottom: 18, border: '1px solid #E5E7EB', borderRadius: 8, padding: 14, background: '#F0F9FF' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                <ToggleRight size={16} color="#2563EB" />
+                <label style={{ fontSize: 13, fontWeight: 700, color: '#1F2937' }}>
+                  Módulos Habilitados para o Cidadão:
+                </label>
+              </div>
+              <p style={{ fontSize: 12, color: '#4B5563', marginBottom: 10 }}>
+                Controle quais ferramentas estarão disponíveis nos links públicos deste município:
+              </p>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+                {MODULOS_DISPONIVEIS.slice(0, 2).map(mod => {
+                  const isActive = muniForm.modulosAtivos.includes(mod.key);
+                  return (
+                    <div
+                      key={mod.key}
+                      onClick={() => {
+                        const newMods = isActive
+                          ? muniForm.modulosAtivos.filter(k => k !== mod.key)
+                          : [...muniForm.modulosAtivos, mod.key];
+                        setMuniForm({ ...muniForm, modulosAtivos: newMods });
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        border: isActive ? `2px solid ${mod.color}` : '1px solid #D1D5DB',
+                        background: isActive ? '#FFFFFF' : '#F3F4F6',
+                        cursor: 'pointer',
+                        transition: 'all 0.2s',
+                      }}
+                    >
+                      <span style={{ color: isActive ? mod.color : '#D1D5DB', display: 'flex', alignItems: 'center' }}>
+                        {isActive ? <ToggleRight size={22} /> : <ToggleLeft size={22} />}
+                      </span>
+                      <span style={{ fontSize: 13, fontWeight: 600, color: isActive ? '#1F2937' : '#9CA3AF', flex: 1 }}>
+                        {mod.label}
+                      </span>
+                      <span style={{
+                        fontSize: 10,
+                        fontWeight: 600,
+                        padding: '2px 6px',
+                        borderRadius: 4,
+                        background: isActive ? `${mod.color}15` : '#F3F4F6',
+                        color: isActive ? mod.color : '#9CA3AF',
+                      }}>
+                        {isActive ? 'ATIVO' : 'INATIVO'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div style={{ marginTop: 8 }}>
+                <label style={{ fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 4, display: 'block' }}>
+                  Página padrão quando acessar /{muniForm.slug || 'slug'}:
+                </label>
+                <select
+                  className="modal-select"
+                  style={{ fontSize: 13 }}
+                  value={muniForm.moduloPadrao}
+                  onChange={e => setMuniForm({ ...muniForm, moduloPadrao: e.target.value })}
+                >
+                  <option value="triagem">🩺 Triagem (Autoexame Clínico)</option>
+                  <option value="aprendizado">📚 Espaço Educativo</option>
+                </select>
+              </div>
+            </div>
 
             <div className="modal-field">
               <label className="modal-label">Link da Logo (URL)</label>

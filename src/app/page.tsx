@@ -899,11 +899,11 @@ export default function Home() {
             <div style={{ marginTop: 24, padding: '12px 16px', background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: 12, width: '100%', textAlign: 'center' }}>
               <p style={{ fontSize: 13, color: '#4B5563', fontWeight: 600, marginBottom: 6 }}>Links Diretos para Compartilhar:</p>
               <div style={{ display: 'flex', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
-                <a href={`/${slug}?f=autoexame`} style={{ fontSize: 13, color: 'var(--primary)', fontWeight: 700, textDecoration: 'none' }}>
+                <a href={`/${slug}/triagem`} style={{ fontSize: 13, color: 'var(--primary)', fontWeight: 700, textDecoration: 'none' }}>
                   🩺 Link do Autoexame
                 </a>
                 <span style={{ color: '#D1D5DB' }}>•</span>
-                <a href={`/${slug}?f=aprender`} style={{ fontSize: 13, color: '#2563EB', fontWeight: 700, textDecoration: 'none' }}>
+                <a href={`/${slug}/aprender`} style={{ fontSize: 13, color: '#2563EB', fontWeight: 700, textDecoration: 'none' }}>
                   📚 Link do Espaço Educativo
                 </a>
               </div>

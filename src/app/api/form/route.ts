@@ -10,6 +10,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const slug = searchParams.get('slug') || 'arari';
     const workspaceSlug = searchParams.get('workspace');
+    const moduloSolicitado = searchParams.get('modulo'); // 'triagem' | 'aprendizado' | null
 
     // Fetch municipality
     let municipality = await prisma.municipality.findUnique({
@@ -52,6 +53,8 @@ export async function GET(request: Request) {
             secondaryColor: '#D98E6A',
           },
         },
+        modulosAtivos: ['triagem', 'aprendizado'],
+        moduloPadrao: 'triagem',
         workspaceId: null,
         ...defaultFormConfig,
         privacyAndConsent: {
@@ -67,6 +70,36 @@ export async function GET(request: Request) {
           manualFields: ['bairro', 'povoado', 'ponto_referencia'],
           hideExactCoordinatesInReports: true,
         },
+      });
+    }
+
+    // Verificar se o módulo solicitado está habilitado para este município
+    const modulosAtivos: string[] = (municipality as any).modulosAtivos || ['triagem', 'aprendizado'];
+    const moduloPadrao: string = (municipality as any).moduloPadrao || 'triagem';
+
+    if (moduloSolicitado && !modulosAtivos.includes(moduloSolicitado)) {
+      return NextResponse.json({
+        ativo: false,
+        moduloInativo: true,
+        moduloSolicitado,
+        error: moduloSolicitado === 'triagem'
+          ? 'O módulo de Autoexame Clínico não está habilitado para este município.'
+          : moduloSolicitado === 'aprendizado'
+            ? 'O Espaço Educativo não está habilitado para este município.'
+            : `O módulo "${moduloSolicitado}" não está habilitado para este município.`,
+        municipality: {
+          id: municipality.id,
+          slug: municipality.slug,
+          nome: municipality.nome,
+          uf: municipality.uf,
+          theme: {
+            primaryColor: municipality.corPrincipal || '#2E7D5B',
+            secondaryColor: municipality.corSecundaria || '#D98E6A',
+          },
+        },
+      }, {
+        status: 200,
+        headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' }
       });
     }
 
@@ -168,6 +201,8 @@ export async function GET(request: Request) {
       version: '3.0_dynamic',
       ativo: true,
       workspaceNome,
+      modulosAtivos,
+      moduloPadrao,
       municipality: {
         id: municipality.id,
         slug: municipality.slug,
