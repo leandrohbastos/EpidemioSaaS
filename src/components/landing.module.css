@@ -1,27 +1,29 @@
 /* ============================================================
    EPIDEMIOSAAS — LANDING PAGE INSTITUCIONAL & GOVTECH
-   Estilos dedicados, encapsulados e responsivos
+   Estilos dedicados, encapsulados e 100% responsivos (Mobile-First)
    ============================================================ */
 
 .landingRoot {
-  width: 100vw;
+  width: 100%;
+  max-width: 100vw;
   min-height: 100vh;
   background-color: #0d1b13;
   color: #f1f5f3;
   font-family: 'Plus Jakarta Sans', 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
   overflow-x: hidden;
   position: relative;
+  box-sizing: border-box;
 }
 
 /* Background Gradients & Glows */
 .landingRoot::before {
   content: '';
-  position: fixed;
-  top: -200px;
+  position: absolute;
+  top: -150px;
   right: -100px;
-  width: 600px;
-  height: 600px;
-  background: radial-gradient(circle, rgba(42, 110, 75, 0.25) 0%, rgba(201, 123, 75, 0.08) 50%, transparent 70%);
+  width: 500px;
+  height: 500px;
+  background: radial-gradient(circle, rgba(42, 110, 75, 0.22) 0%, rgba(201, 123, 75, 0.08) 50%, transparent 70%);
   pointer-events: none;
   z-index: 0;
   filter: blur(60px);
@@ -29,12 +31,12 @@
 
 .landingRoot::after {
   content: '';
-  position: fixed;
+  position: absolute;
   bottom: -150px;
   left: -150px;
-  width: 550px;
-  height: 550px;
-  background: radial-gradient(circle, rgba(27, 94, 60, 0.3) 0%, rgba(37, 99, 235, 0.1) 60%, transparent 80%);
+  width: 450px;
+  height: 450px;
+  background: radial-gradient(circle, rgba(27, 94, 60, 0.25) 0%, rgba(37, 99, 235, 0.08) 60%, transparent 80%);
   pointer-events: none;
   z-index: 0;
   filter: blur(80px);
@@ -45,9 +47,10 @@
   width: 100%;
   max-width: 1240px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 20px;
   position: relative;
   z-index: 1;
+  box-sizing: border-box;
 }
 
 /* Header */
@@ -56,7 +59,8 @@
   top: 0;
   z-index: 100;
   backdrop-filter: blur(14px);
-  background: rgba(13, 27, 19, 0.85);
+  -webkit-backdrop-filter: blur(14px);
+  background: rgba(13, 27, 19, 0.92);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   transition: all 0.3s ease;
 }
@@ -65,22 +69,25 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 76px;
+  height: 72px;
+  gap: 16px;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   text-decoration: none;
   color: #fff;
+  min-width: 0;
 }
 
 .brandLogo {
-  width: 42px;
-  height: 42px;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
   background: linear-gradient(135deg, #2A6E4B, #1B5E3C);
-  border-radius: 12px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -91,27 +98,32 @@
 .brandText {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .brandTitle {
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 800;
   letter-spacing: -0.5px;
   color: #ffffff;
+  white-space: nowrap;
 }
 
 .brandBadge {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
-  letter-spacing: 1px;
+  letter-spacing: 0.5px;
   text-transform: uppercase;
   color: #6ee7b7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .nav {
   display: flex;
   align-items: center;
-  gap: 32px;
+  gap: 28px;
 }
 
 .navLink {
@@ -120,6 +132,7 @@
   font-weight: 600;
   text-decoration: none;
   transition: color 0.2s ease;
+  white-space: nowrap;
 }
 
 .navLink:hover {
@@ -129,22 +142,23 @@
 .headerCtas {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .btnSec {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 18px;
+  padding: 8px 16px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   color: #e2e8f0;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.12);
   text-decoration: none;
   transition: all 0.2s ease;
+  white-space: nowrap;
 }
 
 .btnSec:hover {
@@ -157,9 +171,9 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 22px;
+  padding: 9px 18px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   color: #ffffff;
   background: linear-gradient(135deg, #2A6E4B 0%, #1E5238 100%);
@@ -167,6 +181,7 @@
   text-decoration: none;
   box-shadow: 0 4px 18px rgba(42, 110, 75, 0.35);
   transition: all 0.2s ease;
+  white-space: nowrap;
 }
 
 .btnPrim:hover {
@@ -177,7 +192,7 @@
 
 /* HERO SECTION */
 .hero {
-  padding: 85px 0 70px;
+  padding: 70px 0 60px;
   text-align: center;
   position: relative;
 }
@@ -186,19 +201,22 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 16px;
+  padding: 6px 14px;
   border-radius: 9999px;
   background: rgba(42, 110, 75, 0.2);
   border: 1px solid rgba(110, 231, 183, 0.3);
   color: #6ee7b7;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .heroTagPulse {
   width: 8px;
   height: 8px;
+  min-width: 8px;
   background-color: #34d399;
   border-radius: 50%;
   box-shadow: 0 0 10px #34d399;
@@ -212,15 +230,16 @@
 }
 
 .heroTitle {
-  font-size: 54px;
+  font-size: 52px;
   font-weight: 800;
   line-height: 1.15;
-  letter-spacing: -1.5px;
-  margin-bottom: 22px;
+  letter-spacing: -1.2px;
+  margin-bottom: 20px;
   max-width: 950px;
   margin-left: auto;
   margin-right: auto;
   color: #ffffff;
+  word-wrap: break-word;
 }
 
 .heroTitleGradient {
@@ -230,30 +249,32 @@
 }
 
 .heroSubtitle {
-  font-size: 19px;
+  font-size: 18px;
   line-height: 1.6;
   color: #94a3b8;
   max-width: 760px;
-  margin: 0 auto 36px;
+  margin: 0 auto 34px;
   font-weight: 400;
+  word-wrap: break-word;
 }
 
 .heroCtaGroup {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 16px;
+  gap: 14px;
   flex-wrap: wrap;
-  margin-bottom: 40px;
+  margin-bottom: 38px;
 }
 
 .heroCtaMain {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
-  padding: 16px 34px;
+  padding: 15px 30px;
   border-radius: 12px;
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 700;
   color: #ffffff;
   background: linear-gradient(135deg, #2A6E4B 0%, #1a4d33 100%);
@@ -261,6 +282,7 @@
   text-decoration: none;
   box-shadow: 0 8px 30px rgba(42, 110, 75, 0.45);
   transition: all 0.25s ease;
+  box-sizing: border-box;
 }
 
 .heroCtaMain:hover {
@@ -272,10 +294,11 @@
 .heroCtaSec {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
-  padding: 16px 28px;
+  padding: 15px 26px;
   border-radius: 12px;
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 600;
   color: #f1f5f9;
   background: rgba(255, 255, 255, 0.05);
@@ -283,6 +306,7 @@
   text-decoration: none;
   backdrop-filter: blur(8px);
   transition: all 0.25s ease;
+  box-sizing: border-box;
 }
 
 .heroCtaSec:hover {
@@ -293,10 +317,10 @@
 .heroStatsRow {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 20px;
+  gap: 18px;
   max-width: 980px;
   margin: 0 auto;
-  padding-top: 35px;
+  padding-top: 32px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -305,23 +329,25 @@
 }
 
 .heroStatNum {
-  font-size: 32px;
+  font-size: 30px;
   font-weight: 800;
   color: #f1f5f3;
   margin-bottom: 4px;
 }
 
 .heroStatLabel {
-  font-size: 13px;
+  font-size: 12.5px;
   color: #94a3b8;
   font-weight: 500;
+  line-height: 1.4;
 }
 
 /* SECTION TITLES */
 .sectionHeader {
   text-align: center;
   max-width: 720px;
-  margin: 0 auto 56px;
+  margin: 0 auto 48px;
+  box-sizing: border-box;
 }
 
 .sectionBadge {
@@ -333,11 +359,11 @@
   background: rgba(201, 123, 75, 0.15);
   border: 1px solid rgba(201, 123, 75, 0.35);
   color: #fca5a5;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .sectionBadgeGreen {
@@ -353,16 +379,17 @@
 }
 
 .sectionTitle {
-  font-size: 36px;
+  font-size: 34px;
   font-weight: 800;
   color: #ffffff;
   letter-spacing: -0.8px;
   line-height: 1.25;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
+  word-wrap: break-word;
 }
 
 .sectionDesc {
-  font-size: 17px;
+  font-size: 16px;
   color: #94a3b8;
   line-height: 1.6;
 }
@@ -371,13 +398,13 @@
 .grid3 {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 24px;
+  gap: 22px;
 }
 
 .grid2 {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 32px;
+  gap: 28px;
   align-items: center;
 }
 
@@ -385,11 +412,12 @@
   background: rgba(20, 36, 27, 0.65);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 18px;
-  padding: 32px;
+  padding: 28px;
   backdrop-filter: blur(12px);
   transition: all 0.3s ease;
   position: relative;
   overflow: hidden;
+  box-sizing: border-box;
 }
 
 .card:hover {
@@ -399,42 +427,43 @@
 }
 
 .cardIconWrap {
-  width: 54px;
-  height: 54px;
-  border-radius: 14px;
+  width: 50px;
+  height: 50px;
+  border-radius: 12px;
   background: rgba(42, 110, 75, 0.25);
   border: 1px solid rgba(110, 231, 183, 0.25);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
-  margin-bottom: 20px;
+  font-size: 22px;
+  margin-bottom: 18px;
   color: #6ee7b7;
 }
 
 .cardTitle {
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 700;
   color: #ffffff;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
+  word-wrap: break-word;
 }
 
 .cardText {
-  font-size: 15px;
+  font-size: 14.5px;
   line-height: 1.6;
   color: #94a3b8;
 }
 
 /* STEP FLOW SECTION */
 .flowSection {
-  padding: 90px 0;
+  padding: 80px 0;
   position: relative;
 }
 
 .stepContainer {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 20px;
+  gap: 18px;
   position: relative;
 }
 
@@ -442,30 +471,32 @@
   background: rgba(18, 32, 24, 0.7);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;
-  padding: 26px;
+  padding: 22px;
   position: relative;
+  box-sizing: border-box;
 }
 
 .stepNumber {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   background: #2A6E4B;
   color: #ffffff;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 800;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
   box-shadow: 0 0 15px rgba(42, 110, 75, 0.6);
 }
 
 .stepTitle {
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 700;
   color: #fff;
   margin-bottom: 8px;
+  word-wrap: break-word;
 }
 
 .stepDesc {
@@ -476,7 +507,7 @@
 
 /* MOTOR CLINICO SECTION (HIGHLIGHT) */
 .clinicalEngine {
-  padding: 85px 0;
+  padding: 75px 0;
   background: radial-gradient(ellipse at center, rgba(30, 60, 42, 0.4) 0%, rgba(13, 27, 19, 0.95) 80%);
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
@@ -485,21 +516,23 @@
 .engineDiagram {
   background: #09130d;
   border: 1px solid rgba(110, 231, 183, 0.2);
-  border-radius: 20px;
-  padding: 36px;
+  border-radius: 18px;
+  padding: 28px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  box-sizing: border-box;
 }
 
 .engineLayer {
   display: flex;
   align-items: flex-start;
-  gap: 18px;
-  padding: 16px 20px;
+  gap: 16px;
+  padding: 16px 18px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.06);
   margin-bottom: 14px;
   transition: all 0.2s ease;
+  box-sizing: border-box;
 }
 
 .engineLayer:hover {
@@ -514,6 +547,7 @@
   font-weight: 800;
   text-transform: uppercase;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .layerTagRed { background: #fee2e2; color: #991b1b; }
@@ -525,16 +559,17 @@
 .templatesGrid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 20px;
+  gap: 18px;
 }
 
 .templateCard {
   background: rgba(20, 36, 27, 0.6);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;
-  padding: 24px;
+  padding: 22px;
   text-align: center;
   transition: all 0.2s ease;
+  box-sizing: border-box;
 }
 
 .templateCard:hover {
@@ -543,15 +578,16 @@
 }
 
 .templateIcon {
-  font-size: 38px;
-  margin-bottom: 12px;
+  font-size: 36px;
+  margin-bottom: 10px;
 }
 
 .templateName {
-  font-size: 17px;
+  font-size: 16.5px;
   font-weight: 700;
   color: #fff;
   margin-bottom: 6px;
+  word-wrap: break-word;
 }
 
 .templateDesc {
@@ -560,59 +596,29 @@
   line-height: 1.5;
 }
 
-/* INTERACTIVE DEMO ACCORDION / TABS */
-.demoBanner {
-  background: linear-gradient(135deg, rgba(42, 110, 75, 0.3) 0%, rgba(201, 123, 75, 0.15) 100%);
-  border: 1px solid rgba(110, 231, 183, 0.25);
-  border-radius: 24px;
-  padding: 48px;
-  margin: 80px 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 32px;
-  flex-wrap: wrap;
-}
-
-.demoBannerContent {
-  max-width: 600px;
-}
-
-.demoBannerTitle {
-  font-size: 30px;
-  font-weight: 800;
-  color: #fff;
-  margin-bottom: 12px;
-}
-
-.demoBannerText {
-  font-size: 16px;
-  color: #cbd5e1;
-  line-height: 1.6;
-}
-
-.demoBannerActions {
-  display: flex;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
 /* COMPARATIVE / DIFFERENTIALS */
+.diffTableWrapper {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 0 auto;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
 .diffTable {
   width: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
+  min-width: 620px;
+  border-collapse: collapse;
   background: rgba(18, 32, 24, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 16px;
-  overflow: hidden;
 }
 
 .diffTable th, .diffTable td {
-  padding: 16px 20px;
+  padding: 14px 16px;
   text-align: left;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  font-size: 14.5px;
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 .diffTable th {
@@ -640,16 +646,17 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .faqItem {
   background: rgba(20, 36, 27, 0.65);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 14px;
-  padding: 22px 28px;
+  padding: 18px 22px;
   cursor: pointer;
   transition: all 0.2s ease;
+  box-sizing: border-box;
 }
 
 .faqItem:hover {
@@ -657,16 +664,17 @@
 }
 
 .faqQuestion {
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 700;
   color: #fff;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
 }
 
 .faqAnswer {
-  font-size: 15px;
+  font-size: 14.5px;
   color: #94a3b8;
   margin-top: 12px;
   line-height: 1.6;
@@ -675,30 +683,30 @@
 /* FOOTER */
 .footer {
   border-top: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 60px 0 40px;
+  padding: 50px 0 35px;
   background: #09130d;
 }
 
 .footerGrid {
   display: grid;
   grid-template-columns: 2fr 1fr 1fr 1fr;
-  gap: 40px;
-  margin-bottom: 40px;
+  gap: 32px;
+  margin-bottom: 35px;
 }
 
 .footerBrandDesc {
   color: #64748b;
-  font-size: 14px;
-  margin-top: 14px;
+  font-size: 13.5px;
+  margin-top: 12px;
   max-width: 320px;
   line-height: 1.6;
 }
 
 .footerColTitle {
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 700;
   color: #f1f5f3;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .footerLinks {
@@ -720,36 +728,163 @@
 }
 
 .footerBottom {
-  padding-top: 30px;
+  padding-top: 24px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
   display: flex;
   align-items: center;
   justify-content: space-between;
   color: #64748b;
-  font-size: 13px;
+  font-size: 12.5px;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: 14px;
 }
 
-/* RESPONSIVIDADE */
+/* ============================================================
+   RESPONSIVIDADE AJUSTADA (MOBILE & TABLET)
+   ============================================================ */
 @media (max-width: 992px) {
-  .heroTitle { font-size: 40px; }
+  .heroTitle { font-size: 38px; letter-spacing: -0.8px; }
   .grid3 { grid-template-columns: 1fr; }
   .grid2 { grid-template-columns: 1fr; }
   .stepContainer { grid-template-columns: repeat(2, 1fr); }
   .templatesGrid { grid-template-columns: repeat(2, 1fr); }
-  .heroStatsRow { grid-template-columns: repeat(2, 1fr); gap: 24px; }
+  .heroStatsRow { grid-template-columns: repeat(2, 1fr); gap: 20px; }
   .footerGrid { grid-template-columns: 1fr 1fr; }
   .nav { display: none; }
 }
 
 @media (max-width: 640px) {
-  .heroTitle { font-size: 32px; }
-  .heroSubtitle { font-size: 16px; }
-  .stepContainer { grid-template-columns: 1fr; }
-  .templatesGrid { grid-template-columns: 1fr; }
-  .heroStatsRow { grid-template-columns: 1fr; }
-  .footerGrid { grid-template-columns: 1fr; }
-  .demoBanner { padding: 28px; }
-  .demoBannerTitle { font-size: 24px; }
+  .container {
+    padding: 0 16px;
+  }
+
+  .headerInner {
+    height: 64px;
+  }
+
+  .brandLogo {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+  }
+
+  .brandTitle {
+    font-size: 16px;
+  }
+
+  .brandBadge {
+    display: none;
+  }
+
+  .btnPrim {
+    padding: 7px 12px;
+    font-size: 12.5px;
+  }
+
+  .hero {
+    padding: 40px 0 45px;
+  }
+
+  .heroTitle {
+    font-size: 27px;
+    letter-spacing: -0.5px;
+    line-height: 1.25;
+    margin-bottom: 14px;
+  }
+
+  .heroSubtitle {
+    font-size: 15px;
+    line-height: 1.55;
+    margin-bottom: 24px;
+  }
+
+  .heroTag {
+    font-size: 11.5px;
+    padding: 5px 12px;
+    text-align: left;
+  }
+
+  .heroCtaGroup {
+    flex-direction: column;
+    width: 100%;
+    gap: 10px;
+  }
+
+  .heroCtaMain, .heroCtaSec {
+    width: 100%;
+    padding: 14px 20px;
+    font-size: 15px;
+  }
+
+  .heroStatsRow {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+    padding-top: 24px;
+  }
+
+  .heroStatNum {
+    font-size: 24px;
+  }
+
+  .heroStatLabel {
+    font-size: 11.5px;
+  }
+
+  .sectionHeader {
+    margin-bottom: 32px;
+  }
+
+  .sectionTitle {
+    font-size: 24px;
+    line-height: 1.3;
+  }
+
+  .sectionDesc {
+    font-size: 14.5px;
+  }
+
+  /* MOTOR CLINICO NO CELULAR: empilha a badge sobre o texto */
+  .engineDiagram {
+    padding: 16px 12px;
+    border-radius: 14px;
+  }
+
+  .engineLayer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px 12px;
+  }
+
+  .layerTag {
+    font-size: 10px;
+    padding: 4px 8px;
+    width: fit-content;
+  }
+
+  /* PASSOS, CARDS E TEMPLATES */
+  .stepContainer {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .templatesGrid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .card {
+    padding: 20px 16px;
+  }
+
+  .footerGrid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  .footerBottom {
+    flex-direction: column;
+    text-align: center;
+    gap: 10px;
+  }
 }

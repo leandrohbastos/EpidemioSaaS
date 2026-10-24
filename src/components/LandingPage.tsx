@@ -456,7 +456,7 @@ export default function LandingPage() {
             </p>
           </div>
 
-          <div style={{ overflowX: 'auto' }}>
+          <div className={styles.diffTableWrapper}>
             <table className={styles.diffTable}>
               <thead>
                 <tr>
