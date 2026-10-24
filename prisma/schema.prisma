@@ -274,3 +274,16 @@ model AuditLog {
   @@index([adminUserId, createdAt])
   @@map("audit_logs")
 }
+
+model LeadContato {
+  id        String   @id @default(uuid())
+  nome      String
+  email     String
+  cidade    String?
+  status    String   @default("novo") // novo, contactado, em_negociacao, arquivado
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("leads_contato")
+}
+

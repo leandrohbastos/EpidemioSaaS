@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Shield, LogOut, LayoutDashboard, Building2, Users, Plus,
   AlertCircle, TrendingUp, Activity, UserCheck, X, Eye, EyeOff, FileText, Download,
-  Layers, GitBranch, CheckCircle2, Sparkles, HelpCircle, Copy, ToggleLeft, ToggleRight, Link2
+  Layers, GitBranch, CheckCircle2, Sparkles, HelpCircle, Copy, ToggleLeft, ToggleRight, Link2, Mail, MessageSquare
 } from 'lucide-react';
 import Link from 'next/link';
 import AdminReportsView from '@/components/AdminReportsView';
@@ -85,12 +85,13 @@ export default function AdminPage() {
   const [loginLoading, setLoginLoading] = useState(false);
 
   // Navigation
-  const [activeView, setActiveView] = useState<'dashboard' | 'municipios' | 'usuarios' | 'relatorios'>('dashboard');
+  const [activeView, setActiveView] = useState<'dashboard' | 'municipios' | 'usuarios' | 'relatorios' | 'leads'>('dashboard');
 
   // Data
   const [stats, setStats] = useState<StatsData | null>(null);
   const [municipalities, setMunicipalities] = useState<Municipality[]>([]);
   const [usuarios, setUsuarios] = useState<AdminUserItem[]>([]);
+  const [leads, setLeads] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
   // Modals
@@ -201,6 +202,12 @@ export default function AdminPage() {
         ]);
         if (mRes.ok) setMunicipalities(await mRes.json());
         if (uRes.ok) setUsuarios(await uRes.json());
+      } else if (activeView === 'leads') {
+        const res = await fetch('/api/contato');
+        if (res.ok) {
+          const data = await res.json();
+          setLeads(data.leads || []);
+        }
       }
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
@@ -440,6 +447,7 @@ export default function AdminPage() {
   // ============================
   const navItems = [
     { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { key: 'leads', label: 'Interessados (Leads)', icon: Mail },
     { key: 'municipios', label: 'Municípios', icon: Building2 },
     { key: 'usuarios', label: 'Usuários', icon: Users },
     { key: 'relatorios', label: 'Relatórios', icon: FileText },
@@ -899,6 +907,82 @@ export default function AdminPage() {
                         </td>
                       </tr>
                     ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {/* ========== LEADS / INTERESSADOS VIEW ========== */}
+        {!loading && activeView === 'leads' && (
+          <>
+            <div className="panel-content-header">
+              <div>
+                <h1 className="panel-content-title">Solicitações de Apresentação (Leads)</h1>
+                <p className="panel-content-subtitle">Contatos e instituições que preencheram o formulário na Landing Page</p>
+              </div>
+              <button className="action-btn secondary" onClick={fetchAll}>
+                Atualizar Lista
+              </button>
+            </div>
+
+            <div className="data-card">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Nome / Instituição</th>
+                    <th>E-mail</th>
+                    <th>Localidade de Interesse</th>
+                    <th>Data do Contato</th>
+                    <th>Status</th>
+                    <th>Ações Imediatas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {leads.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ textAlign: 'center', color: '#9CA3AF', padding: 40 }}>
+                        Nenhuma solicitação de demonstração registrada ainda.
+                      </td>
+                    </tr>
+                  ) : (
+                    leads.map(lead => {
+                      const msgTexto = encodeURIComponent(`Olá ${lead.nome}! Recebemos seu interesse na plataforma EpidemioSaaS. Gostaria de agendar uma breve apresentação?`);
+                      const waLink = `https://wa.me/5598984602148?text=${msgTexto}`;
+
+                      return (
+                        <tr key={lead.id}>
+                          <td style={{ fontWeight: 700, color: '#1F2937' }}>{lead.nome}</td>
+                          <td>
+                            <a href={`mailto:${lead.email}`} style={{ color: '#2563EB', textDecoration: 'none', fontWeight: 500 }}>
+                              {lead.email}
+                            </a>
+                          </td>
+                          <td style={{ color: '#4B5563' }}>{lead.cidade || 'Não informada'}</td>
+                          <td style={{ color: '#6B7280', fontSize: 13 }}>
+                            {new Date(lead.createdAt).toLocaleString('pt-BR')}
+                          </td>
+                          <td>
+                            <span className="badge badge-green" style={{ fontSize: 11 }}>
+                              {lead.status.toUpperCase()}
+                            </span>
+                          </td>
+                          <td>
+                            <a
+                              href={waLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="action-btn primary"
+                              style={{ padding: '6px 12px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}
+                            >
+                              <MessageSquare size={14} />
+                              Chamar no WhatsApp
+                            </a>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

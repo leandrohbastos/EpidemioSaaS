@@ -36,15 +36,51 @@ export default function LandingPage() {
   const [contatoEmail, setContatoEmail] = useState('');
   const [contatoCidade, setContatoCidade] = useState('');
   const [mensagemEnviada, setMensagemEnviada] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [whatsAppDirectUrl, setWhatsAppDirectUrl] = useState('');
 
   const toggleFaq = (index: number) => {
     setActiveFaq(activeFaq === index ? null : index);
   };
 
-  const handleContatoSubmit = (e: React.FormEvent) => {
+  const handleContatoSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!contatoEmail) return;
-    setMensagemEnviada(true);
+    if (!contatoEmail || !contatoNome || enviando) return;
+
+    setEnviando(true);
+
+    try {
+      // 1. Salva no banco de dados via API
+      await fetch('/api/contato', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nome: contatoNome,
+          email: contatoEmail,
+          cidade: contatoCidade,
+        }),
+      });
+    } catch (err) {
+      console.warn('Aviso ao registrar lead no banco:', err);
+    } finally {
+      setEnviando(false);
+      setMensagemEnviada(true);
+
+      // 2. Monta o link do WhatsApp com mensagem pronta formatada
+      const texto = encodeURIComponent(
+        `Olá! Gostaria de solicitar uma apresentação técnica do EpidemioSaaS.\n\n` +
+        `👤 *Nome:* ${contatoNome}\n` +
+        `✉️ *E-mail:* ${contatoEmail}\n` +
+        (contatoCidade ? `📍 *Localidade:* ${contatoCidade}\n` : '')
+      );
+      const url = `https://wa.me/5598984602148?text=${texto}`;
+      setWhatsAppDirectUrl(url);
+
+      // Abre automaticamente em nova aba
+      if (typeof window !== 'undefined') {
+        window.open(url, '_blank');
+      }
+    }
   };
 
   return (
@@ -520,10 +556,22 @@ export default function LandingPage() {
             {mensagemEnviada ? (
               <div style={{ background: 'rgba(42, 110, 75, 0.3)', border: '1px solid rgba(110, 231, 183, 0.4)', borderRadius: 16, padding: '32px', textAlign: 'center' }}>
                 <Check size={48} color="#6ee7b7" style={{ margin: '0 auto 16px' }} />
-                <h3 style={{ fontSize: 20, fontWeight: 700, color: '#fff', marginBottom: 8 }}>Mensagem Registrada</h3>
-                <p style={{ color: '#cbd5e1', fontSize: 15, lineHeight: 1.6 }}>
-                  Agradecemos o interesse no projeto EpidemioSaaS. Nossa equipe técnica retornará o contato institucional em breve.
+                <h3 style={{ fontSize: 20, fontWeight: 700, color: '#fff', marginBottom: 8 }}>Solicitação Registrada com Sucesso!</h3>
+                <p style={{ color: '#cbd5e1', fontSize: 15, lineHeight: 1.6, marginBottom: 20 }}>
+                  Seus dados foram gravados em nossa base técnica. Abrimos também uma conversa direta no WhatsApp (+55 98 98460-2148) para agilizar seu atendimento.
                 </p>
+                {whatsAppDirectUrl && (
+                  <a
+                    href={whatsAppDirectUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.heroCtaMain}
+                    style={{ display: 'inline-flex', padding: '12px 24px', fontSize: 14 }}
+                  >
+                    <span>Abrir Conversa no WhatsApp Novamente</span>
+                    <ArrowRight size={16} />
+                  </a>
+                )}
               </div>
             ) : (
               <form onSubmit={handleContatoSubmit} style={{ background: '#09130d', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: 20, padding: '32px', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -562,13 +610,13 @@ export default function LandingPage() {
                   />
                 </div>
 
-                <button type="submit" className={styles.heroCtaMain} style={{ justifyContent: 'center', marginTop: 10, width: '100%' }}>
-                  <span>Enviar Solicitação Institucional</span>
+                <button type="submit" disabled={enviando} className={styles.heroCtaMain} style={{ justifyContent: 'center', marginTop: 10, width: '100%', opacity: enviando ? 0.7 : 1 }}>
+                  <span>{enviando ? 'Registrando...' : 'Enviar Solicitação via WhatsApp e Banco'}</span>
                   <Send size={16} />
                 </button>
 
                 <p style={{ fontSize: 12, color: '#64748b', textAlign: 'center', marginTop: 6 }}>
-                  Privacidade respeitada. Seus dados serão utilizados apenas para contato de apresentação técnica.
+                  Privacidade respeitada. Seus dados serão gravados em nossa base e enviados diretamente para nosso WhatsApp oficial de atendimento.
                 </p>
               </form>
             )}
