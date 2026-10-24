@@ -556,9 +556,9 @@ export default function LandingPage() {
             {mensagemEnviada ? (
               <div style={{ background: 'rgba(42, 110, 75, 0.3)', border: '1px solid rgba(110, 231, 183, 0.4)', borderRadius: 16, padding: '32px', textAlign: 'center' }}>
                 <Check size={48} color="#6ee7b7" style={{ margin: '0 auto 16px' }} />
-                <h3 style={{ fontSize: 20, fontWeight: 700, color: '#fff', marginBottom: 8 }}>Solicitação Registrada com Sucesso!</h3>
+                <h3 style={{ fontSize: 20, fontWeight: 700, color: '#fff', marginBottom: 8 }}>Solicitação Enviada com Sucesso!</h3>
                 <p style={{ color: '#cbd5e1', fontSize: 15, lineHeight: 1.6, marginBottom: 20 }}>
-                  Seus dados foram gravados em nossa base técnica. Abrimos também uma conversa direta no WhatsApp (+55 98 98460-2148) para agilizar seu atendimento.
+                  Recebemos suas informações. Abrimos também uma conversa direta no WhatsApp (+55 98 98460-2148) para agilizar seu atendimento institucional.
                 </p>
                 {whatsAppDirectUrl && (
                   <a
@@ -611,12 +611,12 @@ export default function LandingPage() {
                 </div>
 
                 <button type="submit" disabled={enviando} className={styles.heroCtaMain} style={{ justifyContent: 'center', marginTop: 10, width: '100%', opacity: enviando ? 0.7 : 1 }}>
-                  <span>{enviando ? 'Registrando...' : 'Enviar Solicitação via WhatsApp e Banco'}</span>
+                  <span>{enviando ? 'Enviando...' : 'Enviar Solicitação via WhatsApp'}</span>
                   <Send size={16} />
                 </button>
 
                 <p style={{ fontSize: 12, color: '#64748b', textAlign: 'center', marginTop: 6 }}>
-                  Privacidade respeitada. Seus dados serão gravados em nossa base e enviados diretamente para nosso WhatsApp oficial de atendimento.
+                  Privacidade respeitada. Seus dados serão enviados diretamente para nossa equipe de atendimento via WhatsApp.
                 </p>
               </form>
             )}
