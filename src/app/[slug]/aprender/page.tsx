@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 
 // Importação dinâmica do Home (componente principal)
-const Home = dynamic(() => import('../../page'), { ssr: false });
+const Home = dynamic(() => import('@/components/HomeApp'), { ssr: false });
 
 // Importação do ModuleDisabledView para módulo inativo
 const ModuleDisabledView = dynamic(

@@ -6,7 +6,7 @@ import dynamic from 'next/dynamic';
 
 // Importação dinâmica do Home (componente principal do formulário)
 // para reutilizar toda a lógica de triagem sem duplicar
-const Home = dynamic(() => import('../../page'), { ssr: false });
+const Home = dynamic(() => import('@/components/HomeApp'), { ssr: false });
 
 // Importação do ModuleDisabledView para módulo inativo
 const ModuleDisabledView = dynamic(

@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 
-const Home = dynamic(() => import('../../page'), { ssr: false });
+const Home = dynamic(() => import('@/components/HomeApp'), { ssr: false });
 const ModuleDisabledView = dynamic(
   () => import('@/components/modules/ModuleDisabledView'),
   { ssr: false }
