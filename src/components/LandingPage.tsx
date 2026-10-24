@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
 import styles from './landing.module.css';
 import {
   Activity,
@@ -23,20 +22,29 @@ import {
   Award,
   ChevronDown,
   HelpCircle,
-  ExternalLink,
   Lock,
   GitBranch,
-  Flame,
-  Bug,
-  Stethoscope
+  Stethoscope,
+  Send,
+  Mail,
+  Check
 } from 'lucide-react';
 
 export default function LandingPage() {
   const [activeFaq, setActiveFaq] = useState<number | null>(0);
-  const [activeTab, setActiveTab] = useState<'cidadao' | 'gestor' | 'motor'>('cidadao');
+  const [contatoNome, setContatoNome] = useState('');
+  const [contatoEmail, setContatoEmail] = useState('');
+  const [contatoCidade, setContatoCidade] = useState('');
+  const [mensagemEnviada, setMensagemEnviada] = useState(false);
 
   const toggleFaq = (index: number) => {
     setActiveFaq(activeFaq === index ? null : index);
+  };
+
+  const handleContatoSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contatoEmail) return;
+    setMensagemEnviada(true);
   };
 
   return (
@@ -47,33 +55,30 @@ export default function LandingPage() {
       <header className={styles.header}>
         <div className={styles.container}>
           <div className={styles.headerInner}>
-            <Link href="/" className={styles.brand}>
+            <div className={styles.brand}>
               <div className={styles.brandLogo}>
                 <Activity size={24} color="#6ee7b7" />
               </div>
               <div className={styles.brandText}>
                 <span className={styles.brandTitle}>EpidemioSaaS</span>
-                <span className={styles.brandBadge}>GovTech & Saúde Pública</span>
+                <span className={styles.brandBadge}>Tecnologia em Saúde Digital</span>
               </div>
-            </Link>
+            </div>
 
             <nav className={styles.nav}>
               <a href="#solucao" className={styles.navLink}>A Solução</a>
               <a href="#como-funciona" className={styles.navLink}>Como Funciona</a>
-              <a href="#motor-clinico" className={styles.navLink}>Motor Clínico v2</a>
+              <a href="#motor-clinico" className={styles.navLink}>Motor de Decisão</a>
+              <a href="#paineis" className={styles.navLink}>Gestão & Tecnologia</a>
               <a href="#diferenciais" className={styles.navLink}>Diferenciais</a>
-              <a href="#faq" className={styles.navLink}>Perguntas Frequentes</a>
+              <a href="#faq" className={styles.navLink}>Perguntas</a>
             </nav>
 
             <div className={styles.headerCtas}>
-              <Link href="/arari" className={styles.btnSec} title="Ver demonstração da interface do cidadão">
-                <Smartphone size={16} />
-                <span>Ver Demonstração</span>
-              </Link>
-              <Link href="/admin" className={styles.btnPrim} title="Acessar painel das Secretarias de Saúde">
-                <Lock size={16} />
-                <span>Acesso Gestão</span>
-              </Link>
+              <a href="#contato" className={styles.btnPrim} title="Solicitar apresentação técnica institucional">
+                <Mail size={16} />
+                <span>Solicitar Demonstração</span>
+              </a>
             </div>
           </div>
         </div>
@@ -86,46 +91,45 @@ export default function LandingPage() {
         <div className={styles.container}>
           <div className={styles.heroTag}>
             <span className={styles.heroTagPulse}></span>
-            <span>Plataforma Oficial Multi-Tenant para Secretarias de Saúde (B2G)</span>
+            <span>Solução Tecnológica Independente de Saúde Digital & Vigilância</span>
           </div>
 
           <h1 className={styles.heroTitle}>
-            Vigilância Epidemiológica Inteligente,{' '}
-            <span className={styles.heroTitleGradient}>Busca Ativa e Encaminhamento SUS</span> em Tempo Real
+            Triagem Preventiva Inteligente,{' '}
+            <span className={styles.heroTitleGradient}>Busca Ativa Territorial e Encaminhamento</span> em Tempo Real
           </h1>
 
           <p className={styles.heroSubtitle}>
-            O <strong>EpidemioSaaS</strong> capacita municípios a transformar cidadãos em agentes de detecção precoce de doenças negligenciadas e endêmicas (Hanseníase, Dengue, Tuberculose) através de autoexames guiados, triagem clínica automatizada e geolocalização instantânea da UBS mais próxima.
+            O <strong>EpidemioSaaS</strong> é uma plataforma tecnológica independente desenvolvida para apoiar iniciativas de saúde e triagem precoce de patologias negligenciadas e endêmicas (Hanseníase, Dengue, Tuberculose) através de autoavaliação guiada no celular, motor de score clínico e direcionamento para unidades locais de atendimento.
           </p>
 
           <div className={styles.heroCtaGroup}>
-            <Link href="/arari" className={styles.heroCtaMain}>
-              <span>Experimentar Autoexame Cidadão</span>
+            <a href="#contato" className={styles.heroCtaMain}>
+              <span>Solicitar Apresentação Técnica</span>
               <ArrowRight size={18} />
-            </Link>
-            <Link href="/admin" className={styles.heroCtaSec}>
-              <Building2 size={18} />
-              <span>Painel do Município / Admin</span>
-            </Link>
+            </a>
+            <a href="#como-funciona" className={styles.heroCtaSec}>
+              <span>Conhecer o Fluxo</span>
+            </a>
           </div>
 
-          {/* Métricas e Indicadores de Impacto */}
+          {/* Indicadores de Impacto */}
           <div className={styles.heroStatsRow}>
             <div className={styles.heroStatCard}>
               <div className={styles.heroStatNum} style={{ color: '#6ee7b7' }}>3 a 5 min</div>
-              <div className={styles.heroStatLabel}>Tempo médio do autoexame no celular</div>
+              <div className={styles.heroStatLabel}>Tempo médio da autoavaliação no celular</div>
             </div>
             <div className={styles.heroStatCard}>
               <div className={styles.heroStatNum} style={{ color: '#38bdf8' }}>100% LGPD</div>
-              <div className={styles.heroStatLabel}>Conformidade com anonimização & supressão</div>
+              <div className={styles.heroStatLabel}>Arquitetura com privacidade e anonimização</div>
             </div>
             <div className={styles.heroStatCard}>
               <div className={styles.heroStatNum} style={{ color: '#fca5a5' }}>4 Camadas</div>
-              <div className={styles.heroStatLabel}>Motor de Decisão Clínica Baseado em Evidências</div>
+              <div className={styles.heroStatLabel}>Motor de Regras Clínicas Baseado em Evidências</div>
             </div>
             <div className={styles.heroStatCard}>
-              <div className={styles.heroStatNum} style={{ color: '#fde047' }}>White-Label</div>
-              <div className={styles.heroStatLabel}>Cores, Brasão e Domínio Próprio por Cidade</div>
+              <div className={styles.heroStatNum} style={{ color: '#fde047' }}>Multi-Tenant</div>
+              <div className={styles.heroStatLabel}>Identidade, Cores e Campanhas Personalizáveis</div>
             </div>
           </div>
         </div>
@@ -137,10 +141,10 @@ export default function LandingPage() {
       <section id="solucao" style={{ padding: '80px 0' }}>
         <div className={styles.container}>
           <div className={styles.sectionHeader}>
-            <span className={styles.sectionBadge}>Desafio do SUS</span>
-            <h2 className={styles.sectionTitle}>Por que o diagnóstico tardio ainda custa tantas vidas e sequelas?</h2>
+            <span className={styles.sectionBadge}>Desafio Clínico</span>
+            <h2 className={styles.sectionTitle}>Diagnóstico tardio: por que a busca ativa precisa ser digitalizada?</h2>
             <p className={styles.sectionDesc}>
-              Doenças negligenciadas como a Hanseníase e a Tuberculose demoram meses ou anos para serem diagnosticadas por medo, estigma social e desinformação. O EpidemioSaaS rompe essa barreira levando a triagem para a palma da mão do cidadão.
+              Condições dermatológicas e infecciosas negligenciadas muitas vezes evoluem em silêncio devido ao desconhecimento e estigma. A plataforma leva informação didática e triagem orientativa para o próprio dispositivo do cidadão.
             </p>
           </div>
 
@@ -149,9 +153,9 @@ export default function LandingPage() {
               <div className={styles.cardIconWrap}>
                 <AlertTriangle size={28} />
               </div>
-              <h3 className={styles.cardTitle}>Detecção Precoce Real</h3>
+              <h3 className={styles.cardTitle}>Identificação de Sinais Precoces</h3>
               <p className={styles.cardText}>
-                Identifica manchas dormentes, espessamento neural e perda de força antes que o paciente desenvolva incapacidades físicas permanentes (Graus 1 e 2 de Incapacidade da OMS).
+                Auxilia na detecção de manchas na pele com alteração de sensibilidade, dores em trajetos neurais e perda de força, estimulando a busca precoce por avaliação profissional antes do agravamento físico.
               </p>
             </div>
 
@@ -159,9 +163,9 @@ export default function LandingPage() {
               <div className={styles.cardIconWrap} style={{ background: 'rgba(37, 99, 235, 0.25)', borderColor: 'rgba(96, 165, 250, 0.3)', color: '#93c5fd' }}>
                 <MapPin size={28} />
               </div>
-              <h3 className={styles.cardTitle}>Encaminhamento Inteligente</h3>
+              <h3 className={styles.cardTitle}>Encaminhamento Georreferenciado</h3>
               <p className={styles.cardText}>
-                Com base no GPS do smartphone ou bairro informado, calcula via algoritmo geodésico (Haversine) a UBS ou Centro de Saúde mais próximo, entregando endereço, telefone e horário de funcionamento.
+                Com base na localização capturada por GPS ou bairro informado, o sistema calcula através de algoritmo matemático a unidade de saúde local mais próxima cadastrada no município.
               </p>
             </div>
 
@@ -171,7 +175,7 @@ export default function LandingPage() {
               </div>
               <h3 className={styles.cardTitle}>Vigilância de Comunicantes</h3>
               <p className={styles.cardText}>
-                Busca ativa sistemática de contatos domiciliares e vizinhos de casos confirmados. Quem conviveu com um paciente tratado é orientado a fazer exames preventivos imediatos.
+                Estrutura de busca ativa que incentiva pessoas que convivem ou conviveram no mesmo domicílio de casos em tratamento a realizarem avaliações preventivas e preventivas.
               </p>
             </div>
           </div>
@@ -184,43 +188,43 @@ export default function LandingPage() {
       <section id="como-funciona" className={styles.flowSection}>
         <div className={styles.container}>
           <div className={styles.sectionHeader}>
-            <span className={`${styles.sectionBadge} ${styles.sectionBadgeGreen}`}>Jornada Acessível</span>
-            <h2 className={styles.sectionTitle}>Como o EpidemioSaaS funciona na prática</h2>
+            <span className={`${styles.sectionBadge} ${styles.sectionBadgeGreen}`}>A Jornada do Usuário</span>
+            <h2 className={styles.sectionTitle}>Como o fluxo orientativo funciona</h2>
             <p className={styles.sectionDesc}>
-              Projetado para funcionar com fluidez até em celulares populares e conexões 3G, com linguagem simples, acolhedora e sem termos médicos complexos.
+              A interface do cidadão é desenhada para máxima acessibilidade em celulares populares e conexões móveis, com linguagem acolhedora e ilustrações anatômicas.
             </p>
           </div>
 
           <div className={styles.stepContainer}>
             <div className={styles.stepCard}>
               <div className={styles.stepNumber}>1</div>
-              <h3 className={styles.stepTitle}>Acesso via QR Code ou Link</h3>
+              <h3 className={styles.stepTitle}>Acesso via Link ou QR Code</h3>
               <p className={styles.stepDesc}>
-                O cidadão aponta a câmera para cartazes na feira, escolas, postos de saúde ou recebe o link no WhatsApp da campanha municipal. Sem necessidade de baixar nada na Play Store/App Store.
+                O cidadão escaneia o código de uma campanha local ou recebe o link direto em canais de comunicação. Não requer instalação de aplicativo nem download de lojas.
               </p>
             </div>
 
             <div className={styles.stepCard}>
               <div className={styles.stepNumber}>2</div>
-              <h3 className={styles.stepTitle}>Termo de Privacidade & LGPD</h3>
+              <h3 className={styles.stepTitle}>Consentimento e LGPD</h3>
               <p className={styles.stepDesc}>
-                Consentimento prévio, claro e explícito. O cidadão é informado de que a ferramenta não substitui a consulta médica presencial e decide voluntariamente se deseja compartilhar contato.
+                Informação prévia de que a ferramenta oferece triagem orientativa, não emitindo laudo definitivo, com política clara de proteção de dados e privacidade.
               </p>
             </div>
 
             <div className={styles.stepCard}>
               <div className={styles.stepNumber}>3</div>
-              <h3 className={styles.stepTitle}>Autoexame Ilustrado</h3>
+              <h3 className={styles.stepTitle}>Autoavaliação Guiada</h3>
               <p className={styles.stepDesc}>
-                Perguntas interativas sobre manchas dormentes, choques elétricos, dormência em pés/mãos, perda de cílios e histórico de contatos na família, com ilustrações anatômicas intuitivas.
+                Questionário dinâmico sobre características dermatológicas, sensibilidade tátil/térmica, fraqueza motora e histórico de contatos na família.
               </p>
             </div>
 
             <div className={styles.stepCard}>
               <div className={styles.stepNumber}>4</div>
-              <h3 className={styles.stepTitle}>Resultado & Rota para a UBS</h3>
+              <h3 className={styles.stepTitle}>Direcionamento Local</h3>
               <p className={styles.stepDesc}>
-                Gera um laudo de orientação categorizado (Prioridade, Atenção, Procurar UBS ou Informativo), indica o posto de saúde exato e gera link de contato para a equipe de busca ativa.
+                Apresenta a classificação de risco orientativa e a unidade de saúde municipal recomendada para atendimento presencial, com endereço e contato.
               </p>
             </div>
           </div>
@@ -228,39 +232,39 @@ export default function LandingPage() {
       </section>
 
       {/* ============================================================
-          O MOTOR CLÍNICO DE TRIAGEM V2 (DEEP DIVE TÉCNICO)
+          O MOTOR CLÍNICO DE DECISÃO EM 4 CAMADAS
          ============================================================ */}
       <section id="motor-clinico" className={styles.clinicalEngine}>
         <div className={styles.container}>
           <div className={styles.sectionHeader}>
-            <span className={`${styles.sectionBadge} ${styles.sectionBadgeBlue}`}>Engenharia Clínica</span>
-            <h2 className={styles.sectionTitle}>Motor Clínico em 4 Camadas Decisórias</h2>
+            <span className={`${styles.sectionBadge} ${styles.sectionBadgeBlue}`}>Engenharia de Regras</span>
+            <h2 className={styles.sectionTitle}>Motor de Decisão em 4 Camadas Clínicas</h2>
             <p className={styles.sectionDesc}>
-              Ao invés de uma pontuação simplista que gera falsos negativos perigosos, o EpidemioSaaS implementa uma arquitetura baseada nos manuais de hansenologia do Ministério da Saúde e OMS.
+              Desenvolvido com fundamentação nas principais diretrizes e protocolos de referência em saúde pública, priorizando sensibilidade e segurança.
             </p>
           </div>
 
           <div className={styles.engineDiagram}>
             <div className={styles.engineLayer}>
-              <span className={`${styles.layerTag} ${styles.layerTagRed}`}>Camada 1: Sinais Cardinais (Crítica)</span>
+              <span className={`${styles.layerTag} ${styles.layerTagRed}`}>Camada 1: Sinais Cardinais</span>
               <div>
                 <strong style={{ color: '#fff', display: 'block', marginBottom: 4 }}>
-                  Curto-Circuito Imediato para Casos Graves
+                  Curto-Circuito para Sinais de Alerta Críticos
                 </strong>
                 <p style={{ color: '#94a3b8', fontSize: '14px', lineHeight: 1.5 }}>
-                  Se o cidadão apresenta mancha com perda comprovada de sensibilidade tátil/térmica/dolorosa ou espessamento de nervo com dano motor, o sistema classifica instantaneamente como <strong>Nível 3 (Prioridade de Avaliação)</strong>, acionando prazo de acolhimento em até 7 dias, independente da pontuação residual.
+                  Caso a autoavaliação indique manchas com perda de sensibilidade tátil/térmica ou comprometimento neural motor, a classificação é imediatamente elevada para <strong>Prioridade de Avaliação</strong>, estimulando procura imediata por um posto de atendimento.
                 </p>
               </div>
             </div>
 
             <div className={styles.engineLayer}>
-              <span className={`${styles.layerTag} ${styles.layerTagOrange}`}>Camada 2: Perfil Epidemiológico</span>
+              <span className={`${styles.layerTag} ${styles.layerTagOrange}`}>Camada 2: Perfil de Exposição</span>
               <div>
                 <strong style={{ color: '#fff', display: 'block', marginBottom: 4 }}>
-                  Contatos Domiciliares & Comunicantes
+                  Histórico de Contatos & Comunicantes Domiciliares
                 </strong>
                 <p style={{ color: '#94a3b8', fontSize: '14px', lineHeight: 1.5 }}>
-                  Avalia a convivência com ex-pacientes ou casos ativos. Sintomas leves em contatos próximos recebem elevação de prioridade e orientações específicas para a realização do teste com histamina e BCG preventiva na UBS.
+                  Avalia histórico de convívio com pessoas diagnosticadas ou tratadas. Mesmo sintomas iniciais leves em contatos próximos recebem priorização nas recomendações de vigilância.
                 </p>
               </div>
             </div>
@@ -269,10 +273,10 @@ export default function LandingPage() {
               <span className={`${styles.layerTag} ${styles.layerTagYellow}`}>Camada 3: Escore Ordinal Ponderado</span>
               <div>
                 <strong style={{ color: '#fff', display: 'block', marginBottom: 4 }}>
-                  Combinação Multinível de Sintomas
+                  Ponderação Combinada de Sintomas
                 </strong>
                 <p style={{ color: '#94a3b8', fontSize: '14px', lineHeight: 1.5 }}>
-                  Soma ponderada de manifestações dermatológicas, neurológicas periféricas e sistêmicas (tempo de evolução das manchas, distribuição anatômica e dor neurítica), estabelecendo limites de corte clínicos com sensibilidade superior a 94%.
+                  Calcula a intensidade e multiplicidade dos sintomas relatados (tempo de evolução, distribuição anatômica, dores e formigamentos) com pesos clínicos definidos.
                 </p>
               </div>
             </div>
@@ -281,10 +285,10 @@ export default function LandingPage() {
               <span className={`${styles.layerTag} ${styles.layerTagBlue}`}>Camada 4: Mapeamento de Necessidades</span>
               <div>
                 <strong style={{ color: '#fff', display: 'block', marginBottom: 4 }}>
-                  Acolhimento Integral e Reabilitação
+                  Acolhimento e Reabilitação
                 </strong>
                 <p style={{ color: '#94a3b8', fontSize: '14px', lineHeight: 1.5 }}>
-                  Identifica necessidades de apoio psicossocial contra o estigma, acompanhamento fisioterapêutico para prevenção de deformidades e curativos especiais para úlceras plantares.
+                  Mapeia necessidades complementares relatadas, como apoio psicossocial frente ao estigma da doença, acompanhamento de feridas crônicas e prevenção de incapacidades.
                 </p>
               </div>
             </div>
@@ -293,78 +297,29 @@ export default function LandingPage() {
       </section>
 
       {/* ============================================================
-          MULTI-PATOLOGIAS & CAMPANHAS
+          PAINÉIS ADMINISTRATIVOS E GESTÃO (APENAS DESCRIÇÃO)
          ============================================================ */}
-      <section style={{ padding: '85px 0' }}>
+      <section id="paineis" style={{ padding: '85px 0', borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
         <div className={styles.container}>
           <div className={styles.sectionHeader}>
-            <span className={styles.sectionBadge}>Ecossistema Unificado</span>
-            <h2 className={styles.sectionTitle}>Uma Plataforma, Múltiplas Campanhas de Saúde</h2>
+            <span className={`${styles.sectionBadge} ${styles.sectionBadgeGreen}`}>Recursos Administrativos</span>
+            <h2 className={styles.sectionTitle}>Visão Geral dos Módulos de Gestão</h2>
             <p className={styles.sectionDesc}>
-              A gestão municipal não precisa contratar um sistema diferente para cada época do ano. Através de workspaces isolados, o município lança campanhas paralelas em segundos.
-            </p>
-          </div>
-
-          <div className={styles.templatesGrid}>
-            <div className={styles.templateCard}>
-              <div className={styles.templateIcon}>🩺</div>
-              <h3 className={styles.templateName}>Hanseníase (DES-MANCHAR)</h3>
-              <p className={styles.templateDesc}>
-                Triagem de pele e nervos, identificação de manchas hipocrômicas e busca ativa de comunicantes domiciliares.
-              </p>
-            </div>
-
-            <div className={styles.templateCard}>
-              <div className={styles.templateIcon}>🦟</div>
-              <h3 className={styles.templateName}>Dengue & Arboviroses</h3>
-              <p className={styles.templateDesc}>
-                Classificação de risco conforme protocolo do MS (Grupos A, B, C e D), sinais de alarme e mapa de calor de focos no bairro.
-              </p>
-            </div>
-
-            <div className={styles.templateCard}>
-              <div className={styles.templateIcon}>🫁</div>
-              <h3 className={styles.templateName}>Tuberculose (Respiratório)</h3>
-              <p className={styles.templateDesc}>
-                Busca ativa de Sintomáticos Respiratórios (tosse por mais de 3 semanas, perda de peso e contatos domiciliares).
-              </p>
-            </div>
-
-            <div className={styles.templateCard}>
-              <div className={styles.templateIcon}>🎯</div>
-              <h3 className={styles.templateName}>Quiz & Espaço Educativo</h3>
-              <p className={styles.templateDesc}>
-                Gamificação educativa para escolas, faculdades e salas de espera de UBS, desmistificando mitos e preconceitos.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ============================================================
-          PAINEL DA GESTÃO MUNICIPAL (RECURSOS DE GESTÃO)
-         ============================================================ */}
-      <section style={{ padding: '80px 0', borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
-        <div className={styles.container}>
-          <div className={styles.sectionHeader}>
-            <span className={`${styles.sectionBadge} ${styles.sectionBadgeGreen}`}>Para a Secretaria de Saúde</span>
-            <h2 className={styles.sectionTitle}>Controle Total, Decisões Baseadas em Evidências</h2>
-            <p className={styles.sectionDesc}>
-              O painel do gestor (`/municipio`) entrega ferramentas de gestão nominal, relatórios de auditoria e integração com a rede de atendimento.
+              A plataforma possui retaguarda completa para equipes gestoras e coordenações locais, com ferramentas integradas de acompanhamento e auditoria.
             </p>
           </div>
 
           <div className={styles.grid2}>
             <div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
                 <div style={{ display: 'flex', gap: '16px' }}>
                   <div style={{ minWidth: 42, height: 42, borderRadius: 10, background: 'rgba(42, 110, 75, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6ee7b7' }}>
                     <Stethoscope size={22} />
                   </div>
                   <div>
-                    <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#fff', marginBottom: 4 }}>Fila de Triagem Nominal com Status SUS</h3>
+                    <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#fff', marginBottom: 4 }}>Fila de Triagem e Acompanhamento</h3>
                     <p style={{ color: '#94a3b8', fontSize: '14.5px', lineHeight: 1.5 }}>
-                      Lista nominal de pacientes que consentiram, com classificação visual do risco, bairro e controle do ciclo de atendimento: <em>Iniciado → Contactado → Compareceu → Encerrado</em>.
+                      Interface para monitorar os casos triados de forma estruturada, com filtros de gravidade, histórico de contato, registro de acolhimento e evolução do atendimento.
                     </p>
                   </div>
                 </div>
@@ -374,9 +329,9 @@ export default function LandingPage() {
                     <MapPin size={22} />
                   </div>
                   <div>
-                    <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#fff', marginBottom: 4 }}>Mapeamento Georreferenciado de UBS</h3>
+                    <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#fff', marginBottom: 4 }}>Cadastro e Mapeamento de Unidades</h3>
                     <p style={{ color: '#94a3b8', fontSize: '14.5px', lineHeight: 1.5 }}>
-                      Gestão completa das Unidades de Saúde do município no mapa (Leaflet/OSM), com coordenadas exatas, bairros cobertos, telefones e horários.
+                      Módulo cartográfico para registrar estabelecimentos locais de atendimento, associando bairros, horários de funcionamento, canais de telefone e coordenadas de GPS.
                     </p>
                   </div>
                 </div>
@@ -386,9 +341,9 @@ export default function LandingPage() {
                     <GitBranch size={22} />
                   </div>
                   <div>
-                    <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#fff', marginBottom: 4 }}>Flow Builder No-Code (Mapa Mental)</h3>
+                    <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#fff', marginBottom: 4 }}>Editor Visual de Questionários (Flow Builder)</h3>
                     <p style={{ color: '#94a3b8', fontSize: '14.5px', lineHeight: 1.5 }}>
-                      Crie e edite questionários arrastando blocos e conectando regras com algoritmo automático de organização (Dagre), sem mexer em uma linha de código.
+                      Ambiente no-code que possibilita criar e calibrar novos formulários, ramificações condicionais e pesos clínicos através de mapas mentais gráficos interconectados.
                     </p>
                   </div>
                 </div>
@@ -398,16 +353,16 @@ export default function LandingPage() {
                     <FileSpreadsheet size={22} />
                   </div>
                   <div>
-                    <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#fff', marginBottom: 4 }}>Relatórios em PDF Institucional & CSV Sanitizado</h3>
+                    <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#fff', marginBottom: 4 }}>Relatórios Técnicos & Exportação Segura</h3>
                     <p style={{ color: '#94a3b8', fontSize: '14.5px', lineHeight: 1.5 }}>
-                      Geração de relatórios com brasão oficial da prefeitura, carimbo LGPD e proteção ativa contra ataques de injeção de fórmulas no Excel (CWE-1236).
+                      Geração de relatórios consolidados em formato PDF com identificação da localidade e exportação em planilhas estruturadas com proteção criptográfica de dados.
                     </p>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Simulação Visual do Card de Gestão */}
+            {/* Ilustração Esquemática do Painel */}
             <div style={{
               background: '#09130d',
               border: '1px solid rgba(110, 231, 183, 0.25)',
@@ -416,24 +371,73 @@ export default function LandingPage() {
               boxShadow: '0 20px 40px rgba(0, 0, 0, 0.6)'
             }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: 14, marginBottom: 18 }}>
-                <span style={{ fontSize: 13, fontWeight: 700, color: '#6ee7b7' }}>SIMULAÇÃO DO PRONTUÁRIO DE TRIAGEM</span>
-                <span style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, background: '#fee2e2', color: '#991b1b', fontWeight: 800 }}>PRIORIDADE DE AVALIAÇÃO</span>
+                <span style={{ fontSize: 13, fontWeight: 700, color: '#6ee7b7' }}>REPRESENTAÇÃO CONCEITUAL DO PAINEL</span>
+                <span style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, background: 'rgba(42, 110, 75, 0.25)', color: '#6ee7b7', fontWeight: 800 }}>ACESSO RESTRITO</span>
               </div>
 
               <div style={{ fontSize: 14, color: '#e2e8f0', marginBottom: 16 }}>
-                <strong>Paciente:</strong> Maria S. C. (Consentido) <br />
-                <strong>Bairro:</strong> Centro · Arari/MA <br />
-                <strong>Contato:</strong> (98) 98845-XXXX (WhatsApp verificado)
+                <strong>Vigilância Epidemiológica:</strong> Monitoramento Territorial Ativo <br />
+                <strong>Campanhas Ativas:</strong> Hanseníase, Dengue e Ações Educativas <br />
+                <strong>Distribuição:</strong> Cruzamento de bairros com estabelecimentos cadastrados
               </div>
 
               <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: 14, borderRadius: 10, fontSize: 13, color: '#cbd5e1', marginBottom: 16, lineHeight: 1.5 }}>
-                🔍 <strong>Achados Clínicos:</strong> Mancha clara no antebraço sem sensibilidade ao toque há 4 meses. Relata queimação e perda de força ao segurar objetos.
+                📊 <strong>Indicadores Gerenciais:</strong> Gráficos de adesão da população, volume de triagens por período, mapeamento de incidência territorial e encaminhamentos efetivados.
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: '#94a3b8' }}>
-                <span>🏥 UBS Indicada: <strong>Centro de Saúde Dr. Silvino</strong></span>
-                <span style={{ color: '#6ee7b7', fontWeight: 700 }}>Distância: 420m</span>
+                <span>🔒 Acesso restrito a equipes autorizadas mediante credenciais</span>
+                <span style={{ color: '#6ee7b7', fontWeight: 600 }}>Ambiente Protegido</span>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ============================================================
+          MULTI-PATOLOGIAS
+         ============================================================ */}
+      <section style={{ padding: '85px 0', background: 'rgba(13, 27, 19, 0.5)' }}>
+        <div className={styles.container}>
+          <div className={styles.sectionHeader}>
+            <span className={styles.sectionBadge}>Multi-Patologias</span>
+            <h2 className={styles.sectionTitle}>Flexibilidade para Diferentes Frentes de Saúde</h2>
+            <p className={styles.sectionDesc}>
+              A estrutura de questionários dinâmicos permite criar e adaptar campanhas para múltiplas demandas de saúde comunitária.
+            </p>
+          </div>
+
+          <div className={styles.templatesGrid}>
+            <div className={styles.templateCard}>
+              <div className={styles.templateIcon}>🩺</div>
+              <h3 className={styles.templateName}>Hanseníase (DES-MANCHAR)</h3>
+              <p className={styles.templateDesc}>
+                Avaliação de alterações cutâneas, perda de sensibilidade em manchas e investigação ativa de contatos domiciliares.
+              </p>
+            </div>
+
+            <div className={styles.templateCard}>
+              <div className={styles.templateIcon}>🦟</div>
+              <h3 className={styles.templateName}>Dengue & Arboviroses</h3>
+              <p className={styles.templateDesc}>
+                Identificação de sinais de alerta e febres agudas para orientação e direcionamento rápido aos postos de atendimento.
+              </p>
+            </div>
+
+            <div className={styles.templateCard}>
+              <div className={styles.templateIcon}>🫁</div>
+              <h3 className={styles.templateName}>Sintomáticos Respiratórios</h3>
+              <p className={styles.templateDesc}>
+                Busca de sinais indicativos para investigação pulmonar e incentivo à testagem precoce.
+              </p>
+            </div>
+
+            <div className={styles.templateCard}>
+              <div className={styles.templateIcon}>🎯</div>
+              <h3 className={styles.templateName}>Módulos Educativos</h3>
+              <p className={styles.templateDesc}>
+                Quizzes e materiais didáticos interativos focados em combater estigmas e esclarecer mitos comuns.
+              </p>
             </div>
           </div>
         </div>
@@ -442,13 +446,13 @@ export default function LandingPage() {
       {/* ============================================================
           TABELA COMPARATIVA / DIFERENCIAIS
          ============================================================ */}
-      <section id="diferenciais" style={{ padding: '85px 0', background: 'rgba(13, 27, 19, 0.5)' }}>
+      <section id="diferenciais" style={{ padding: '85px 0' }}>
         <div className={styles.container}>
           <div className={styles.sectionHeader}>
-            <span className={styles.sectionBadge}>Comparativo Claro</span>
-            <h2 className={styles.sectionTitle}>Por que o EpidemioSaaS é superior aos formulários comuns?</h2>
+            <span className={styles.sectionBadge}>Diferenciais Tecnológicos</span>
+            <h2 className={styles.sectionTitle}>Por que uma plataforma dedicada de triagem?</h2>
             <p className={styles.sectionDesc}>
-              Descubra por que formulários genéricos do Google Forms ou sistemas estáticos não atendem às exigências de saúde pública e vigilância ativa.
+              Formulários genéricos e planilhas estáticas não oferecem a segurança, o motor de decisão clínica e o direcionamento territorial que a saúde preventiva exige.
             </p>
           </div>
 
@@ -457,47 +461,41 @@ export default function LandingPage() {
               <thead>
                 <tr>
                   <th>Critério / Funcionalidade</th>
-                  <th style={{ color: '#6ee7b7' }}>EpidemioSaaS (DES-MANCHAR)</th>
-                  <th>Google Forms / Typeform</th>
-                  <th>Sistemas Hospitalares Comuns</th>
+                  <th style={{ color: '#6ee7b7' }}>EpidemioSaaS</th>
+                  <th>Formulários Comuns na Web</th>
+                  <th>Sistemas Tradicionais de Prontuário</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td><strong>Motor Clínico em 4 Camadas</strong></td>
-                  <td className={styles.diffHighlight}>Sim (Curto-circuito de risco & Evidências)</td>
-                  <td>Não (Apenas coleta dados brutos)</td>
-                  <td>Complexo e restrito ao consultório</td>
+                  <td><strong>Motor de Regras Clínicas</strong></td>
+                  <td className={styles.diffHighlight}>Sim (Curto-circuito e escore ponderado)</td>
+                  <td>Não (Apenas armazenamento estático)</td>
+                  <td>Geralmente restrito ao consultório</td>
                 </tr>
                 <tr>
-                  <td><strong>Geolocalização da UBS Mais Próxima</strong></td>
-                  <td className={styles.diffHighlight}>Sim (GPS instantâneo via Haversine)</td>
+                  <td><strong>Cálculo Territorial de Proximidade</strong></td>
+                  <td className={styles.diffHighlight}>Sim (Indicação por coordenadas geográficas)</td>
                   <td>Não existe</td>
-                  <td>Não direciona o paciente na rua</td>
+                  <td>Não auxilia o cidadão em mobilidade</td>
                 </tr>
                 <tr>
-                  <td><strong>Conformidade Estrita com a LGPD</strong></td>
-                  <td className={styles.diffHighlight}>Sim (Supressão celular &lt; 5 & Criptografia)</td>
-                  <td>Inseguro para dados sensíveis de saúde</td>
-                  <td>Complexo, difícil exportação</td>
+                  <td><strong>Privacidade por Design (LGPD)</strong></td>
+                  <td className={styles.diffHighlight}>Sim (Consentimento prévio e anonimização)</td>
+                  <td>Frágil para dados de saúde</td>
+                  <td>Foco apenas em prontuário interno</td>
                 </tr>
                 <tr>
-                  <td><strong>White-Label para Prefeituras</strong></td>
-                  <td className={styles.diffHighlight}>Sim (Brasão, Cores, Favicon e Subdomínio)</td>
-                  <td>Não (Marca de terceiros visível)</td>
-                  <td>Rígido, sem identidade local</td>
+                  <td><strong>Editor No-Code de Fluxos</strong></td>
+                  <td className={styles.diffHighlight}>Sim (Personalização visual de regras)</td>
+                  <td>Saltos básicos sem lógica clínica</td>
+                  <td>Depende de desenvolvimento dedicado</td>
                 </tr>
                 <tr>
-                  <td><strong>Flow Builder Visual No-Code</strong></td>
-                  <td className={styles.diffHighlight}>Sim (Mapa Mental estilo n8n / React Flow)</td>
-                  <td>Apenas saltos simples de seção</td>
-                  <td>Depende de suporte de TI pago</td>
-                </tr>
-                <tr>
-                  <td><strong>Adesão do Paciente (Mobile-First)</strong></td>
-                  <td className={styles.diffHighlight}>Ultra-rápido (3 a 5 min, sem login obrigatório)</td>
-                  <td>Frio, impessoal e cansativo</td>
-                  <td>Exige login gov.br complexo</td>
+                  <td><strong>Adesão pelo Cidadão</strong></td>
+                  <td className={styles.diffHighlight}>3 a 5 min, mobile-first, sem cadastros longos</td>
+                  <td>Impessoal e sem acolhimento</td>
+                  <td>Exige autenticações complexas</td>
                 </tr>
               </tbody>
             </table>
@@ -506,24 +504,74 @@ export default function LandingPage() {
       </section>
 
       {/* ============================================================
-          BANNER DE EXPERIMENTAÇÃO / DEMONSTRAÇÃO
+          CONTATO / SOLICITAÇÃO DE APRESENTAÇÃO INSTITUCIONAL
          ============================================================ */}
-      <section className={styles.container}>
-        <div className={styles.demoBanner}>
-          <div className={styles.demoBannerContent}>
-            <h2 className={styles.demoBannerTitle}>Veja o EpidemioSaaS em funcionamento agora</h2>
-            <p className={styles.demoBannerText}>
-              Acesse o município piloto de <strong>Arari/MA</strong> e teste tanto a experiência do cidadão comum quanto a área de gestão e criação de campanhas.
+      <section id="contato" style={{ padding: '85px 0', background: 'radial-gradient(ellipse at center, rgba(30, 60, 42, 0.4) 0%, rgba(13, 27, 19, 0.95) 80%)', borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
+        <div className={styles.container}>
+          <div style={{ maxWidth: 650, margin: '0 auto', textAlign: 'center' }}>
+            <div className={styles.heroTag} style={{ marginBottom: 16 }}>
+              <span>Atendimento Institucional</span>
+            </div>
+            <h2 className={styles.sectionTitle}>Interesse em conhecer a tecnologia?</h2>
+            <p className={styles.sectionDesc} style={{ marginBottom: 36 }}>
+              Para prefeituras, secretarias, pesquisadores ou instituições de saúde interessadas em conhecer detalhes técnicos, arquitetura ou viabilidade de projetos pilotos, envie uma mensagem.
             </p>
-          </div>
-          <div className={styles.demoBannerActions}>
-            <Link href="/arari" className={styles.heroCtaMain}>
-              <span>Testar Autoexame</span>
-              <Smartphone size={18} />
-            </Link>
-            <Link href="/arari/aprender" className={styles.btnSec} style={{ padding: '14px 24px', fontSize: 15 }}>
-              <span>Espaço Educativo</span>
-            </Link>
+
+            {mensagemEnviada ? (
+              <div style={{ background: 'rgba(42, 110, 75, 0.3)', border: '1px solid rgba(110, 231, 183, 0.4)', borderRadius: 16, padding: '32px', textAlign: 'center' }}>
+                <Check size={48} color="#6ee7b7" style={{ margin: '0 auto 16px' }} />
+                <h3 style={{ fontSize: 20, fontWeight: 700, color: '#fff', marginBottom: 8 }}>Mensagem Registrada</h3>
+                <p style={{ color: '#cbd5e1', fontSize: 15, lineHeight: 1.6 }}>
+                  Agradecemos o interesse no projeto EpidemioSaaS. Nossa equipe técnica retornará o contato institucional em breve.
+                </p>
+              </div>
+            ) : (
+              <form onSubmit={handleContatoSubmit} style={{ background: '#09130d', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: 20, padding: '32px', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 16 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#cbd5e1', marginBottom: 6 }}>Nome ou Instituição</label>
+                  <input
+                    type="text"
+                    required
+                    value={contatoNome}
+                    onChange={(e) => setContatoNome(e.target.value)}
+                    placeholder="Ex: Dr. Carlos / Secretaria de Saúde"
+                    style={{ width: '100%', padding: '12px 14px', borderRadius: 10, background: 'rgba(255, 255, 255, 0.05)', border: '1px solid rgba(255, 255, 255, 0.15)', color: '#fff', fontSize: 14 }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#cbd5e1', marginBottom: 6 }}>E-mail Institucional ou Comercial</label>
+                  <input
+                    type="email"
+                    required
+                    value={contatoEmail}
+                    onChange={(e) => setContatoEmail(e.target.value)}
+                    placeholder="seuemail@instituicao.com.br"
+                    style={{ width: '100%', padding: '12px 14px', borderRadius: 10, background: 'rgba(255, 255, 255, 0.05)', border: '1px solid rgba(255, 255, 255, 0.15)', color: '#fff', fontSize: 14 }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#cbd5e1', marginBottom: 6 }}>Município e Estado de Interesse</label>
+                  <input
+                    type="text"
+                    value={contatoCidade}
+                    onChange={(e) => setContatoCidade(e.target.value)}
+                    placeholder="Ex: São Luís / MA"
+                    style={{ width: '100%', padding: '12px 14px', borderRadius: 10, background: 'rgba(255, 255, 255, 0.05)', border: '1px solid rgba(255, 255, 255, 0.15)', color: '#fff', fontSize: 14 }}
+                  />
+                </div>
+
+                <button type="submit" className={styles.heroCtaMain} style={{ justifyContent: 'center', marginTop: 10, width: '100%' }}>
+                  <span>Enviar Solicitação Institucional</span>
+                  <Send size={16} />
+                </button>
+
+                <p style={{ fontSize: 12, color: '#64748b', textAlign: 'center', marginTop: 6 }}>
+                  Privacidade respeitada. Seus dados serão utilizados apenas para contato de apresentação técnica.
+                </p>
+              </form>
+            )}
           </div>
         </div>
       </section>
@@ -531,61 +579,61 @@ export default function LandingPage() {
       {/* ============================================================
           FAQ - PERGUNTAS FREQUENTES
          ============================================================ */}
-      <section id="faq" style={{ padding: '70px 0 90px' }}>
+      <section id="faq" style={{ padding: '80px 0 90px' }}>
         <div className={styles.container}>
           <div className={styles.sectionHeader}>
-            <span className={styles.sectionBadge}>Tire suas Dúvidas</span>
+            <span className={styles.sectionBadge}>Esclarecimentos</span>
             <h2 className={styles.sectionTitle}>Perguntas Frequentes sobre a Plataforma</h2>
             <p className={styles.sectionDesc}>
-              Respostas claras sobre implantação, conformidade legal e custo-benefício para gestores públicos.
+              Informações transparentes sobre a natureza do projeto, segurança de dados e aplicação prática.
             </p>
           </div>
 
           <div className={styles.faqGrid}>
             <div className={styles.faqItem} onClick={() => toggleFaq(0)}>
               <div className={styles.faqQuestion}>
-                <span>O EpidemioSaaS emite diagnóstico médico definitivo?</span>
+                <span>O EpidemioSaaS substitui a consulta médica ou emite laudo definitivo?</span>
                 <ChevronDown size={20} style={{ transform: activeFaq === 0 ? 'rotate(180deg)' : 'none', transition: '0.2s' }} />
               </div>
               {activeFaq === 0 && (
                 <div className={styles.faqAnswer}>
-                  <strong>Não.</strong> O EpidemioSaaS é estritamente uma ferramenta de <em>triagem epidemiológica, educação em saúde e busca ativa</em>. Seu objetivo é detectar pessoas com sinais de alerta antes do agravamento e direcioná-las com precisão para uma consulta presencial com os médicos e enfermeiros do SUS.
+                  <strong>Não.</strong> A plataforma é estritamente uma tecnologia orientativa de triagem epidemiológica, busca ativa e educação em saúde. O autoexame não constitui diagnóstico médico. Todos os cidadãos que apresentam sinais suspeitos são orientados a procurar avaliação presencial com profissionais de saúde qualificados.
                 </div>
               )}
             </div>
 
             <div className={styles.faqItem} onClick={() => toggleFaq(1)}>
               <div className={styles.faqQuestion}>
-                <span>Como é garantida a segurança dos dados e a conformidade com a LGPD?</span>
+                <span>Qual a relação da plataforma com órgãos governamentais?</span>
                 <ChevronDown size={20} style={{ transform: activeFaq === 1 ? 'rotate(180deg)' : 'none', transition: '0.2s' }} />
               </div>
               {activeFaq === 1 && (
                 <div className={styles.faqAnswer}>
-                  A plataforma implementa privacidade por design (*Privacy by Design*): o consentimento é prévio e explícito, o cidadão pode optar por permanecer anônimo, todas as comunicações são criptografadas (HTTPS/AES-256-GCM) e relatórios agrupados aplicam a regra de <em>supressão celular (&lt; 5 casos)</em> para evitar qualquer inferência indireta sobre a identidade dos cidadãos em bairros pequenos.
+                  O <strong>EpidemioSaaS</strong> é uma plataforma de software independente desenvolvida por especialistas em tecnologia e saúde digital. O sistema pode ser contratado, licenciado ou adotado como ferramenta de apoio por secretarias municipais e instituições de saúde que queiram modernizar suas ações de busca ativa.
                 </div>
               )}
             </div>
 
             <div className={styles.faqItem} onClick={() => toggleFaq(2)}>
               <div className={styles.faqQuestion}>
-                <span>Como um novo município é implantado?</span>
+                <span>Como é tratada a privacidade dos usuários e a LGPD?</span>
                 <ChevronDown size={20} style={{ transform: activeFaq === 2 ? 'rotate(180deg)' : 'none', transition: '0.2s' }} />
               </div>
               {activeFaq === 2 && (
                 <div className={styles.faqAnswer}>
-                  A implantação é 100% em nuvem (SaaS) e leva poucas horas. Criamos o subcaminho oficial (`/nomedomunicipio`), configuramos a logomarca da prefeitura, as cores oficiais, importamos a lista de Unidades Básicas de Saúde (UBS) e geramos os cartazes com QR Code para divulgação imediata nas redes sociais e unidades físicas.
+                  O sistema adota privacidade por design: o consentimento é voluntário e esclarecido antes de qualquer envio de dados, com opção de resposta anônima. Dados sensíveis e relatórios estatísticos contam com mecanismos defensivos e supressão celular (&lt; 5 registros) para evitar a reidentificação de pessoas em pequenas localidades.
                 </div>
               )}
             </div>
 
             <div className={styles.faqItem} onClick={() => toggleFaq(3)}>
               <div className={styles.faqQuestion}>
-                <span>A plataforma funciona sem internet ou com sinal fraco?</span>
+                <span>Como funciona a personalização para cada localidade?</span>
                 <ChevronDown size={20} style={{ transform: activeFaq === 3 ? 'rotate(180deg)' : 'none', transition: '0.2s' }} />
               </div>
               {activeFaq === 3 && (
                 <div className={styles.faqAnswer}>
-                  Sim! O bundle do aplicativo do cidadão é ultra-otimizado (menos de 90KB no primeiro carregamento), possui tolerância a oscilações de conexão 3G/4G e oferece alternativa manual caso o sinal de GPS do aparelho esteja desativado ou sem satélites disponíveis.
+                  Por ser construído em arquitetura multi-tenant, cada localidade conta com sua própria identidade, configuração de unidades de saúde no mapa, logotipo, paleta visual e links diretos para divulgação em canais comunitários.
                 </div>
               )}
             </div>
@@ -607,47 +655,47 @@ export default function LandingPage() {
                 <span className={styles.brandTitle}>EpidemioSaaS</span>
               </div>
               <p className={styles.footerBrandDesc}>
-                Tecnologia em Saúde Pública e Vigilância Epidemiológica para municípios brasileiros. Transformando triagem passiva em busca ativa inteligente.
+                Inovação tecnológica independente para triagem orientativa, vigilância em saúde e direcionamento preventivo.
               </p>
             </div>
 
             <div>
               <h4 className={styles.footerColTitle}>Plataforma</h4>
               <ul className={styles.footerLinks}>
-                <li><Link href="/arari" className={styles.footerLink}>Autoexame Cidadão</Link></li>
-                <li><Link href="/arari/aprender" className={styles.footerLink}>Espaço Educativo</Link></li>
-                <li><Link href="/arari/quiz-educativo" className={styles.footerLink}>Quiz de Conhecimentos</Link></li>
-                <li><Link href="/admin" className={styles.footerLink}>Painel Administrativo</Link></li>
+                <li><a href="#solucao" className={styles.footerLink}>A Solução</a></li>
+                <li><a href="#como-funciona" className={styles.footerLink}>Como Funciona</a></li>
+                <li><a href="#motor-clinico" className={styles.footerLink}>Motor de Regras</a></li>
+                <li><a href="#paineis" className={styles.footerLink}>Módulos de Gestão</a></li>
               </ul>
             </div>
 
             <div>
-              <h4 className={styles.footerColTitle}>Módulos Clínicos</h4>
+              <h4 className={styles.footerColTitle}>Frentes de Aplicação</h4>
               <ul className={styles.footerLinks}>
                 <li><span className={styles.footerLink}>Hanseníase (DES-MANCHAR)</span></li>
                 <li><span className={styles.footerLink}>Dengue & Arboviroses</span></li>
-                <li><span className={styles.footerLink}>Tuberculose Pulmonar</span></li>
-                <li><span className={styles.footerLink}>Vigilância de Comunicantes</span></li>
+                <li><span className={styles.footerLink}>Sintomáticos Respiratórios</span></li>
+                <li><span className={styles.footerLink}>Ações Educativas</span></li>
               </ul>
             </div>
 
             <div>
-              <h4 className={styles.footerColTitle}>Conformidade</h4>
+              <h4 className={styles.footerColTitle}>Conformidade & Ética</h4>
               <ul className={styles.footerLinks}>
                 <li><span className={styles.footerLink}>Lei 13.709/2018 (LGPD)</span></li>
-                <li><span className={styles.footerLink}>Protocolos Oficiais do MS</span></li>
-                <li><span className={styles.footerLink}>Diretrizes Globais da OMS</span></li>
-                <li><span className={styles.footerLink}>Segurança em Nuvem</span></li>
+                <li><span className={styles.footerLink}>Diretrizes Técnicas em Saúde</span></li>
+                <li><span className={styles.footerLink}>Plataforma Independente</span></li>
+                <li><span className={styles.footerLink}>Segurança da Informação</span></li>
               </ul>
             </div>
           </div>
 
           <div className={styles.footerBottom}>
             <div>
-              © {new Date().getFullYear()} EpidemioSaaS · Todos os direitos reservados.
+              © {new Date().getFullYear()} EpidemioSaaS · Todos os direitos reservados. Projeto tecnológico independente.
             </div>
             <div style={{ display: 'flex', gap: '20px' }}>
-              <span>Inovação em Saúde Digital (HealthTech / GovTech)</span>
+              <span>HealthTech & Tecnologia em Saúde</span>
             </div>
           </div>
         </div>
