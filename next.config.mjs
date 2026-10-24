@@ -3,6 +3,14 @@ const nextConfig = {
   reactStrictMode: true,
   // Modo standalone: gera bundle mínimo para Docker / Coolify
   output: 'standalone',
+  // Otimização de build em ambientes de CI/CD com RAM limitada
+  eslint: {
+    ignoreDuringBuilds: true,
+  },
+  typescript: {
+    // A validação de tipos já é executada antes no pipeline local
+    ignoreBuildErrors: false,
+  },
   // Ocultar cabeçalho X-Powered-By: Next.js por segurança
   poweredByHeader: false,
   // Cabeçalhos HTTP de segurança reforçados para dados de saúde (OWASP / HIPAA / LGPD / Anti-Cache)
