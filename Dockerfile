@@ -2,7 +2,10 @@
 # Stage 1: Dependencies
 # ============================================================
 FROM node:20-alpine AS deps
-RUN apk add --no-cache libc6-compat openssl
+# Instalação resiliente: tenta HTTPS 3x; se o TLS do servidor falhar, usa HTTP
+# (os pacotes continuam verificados pelas assinaturas do apk)
+RUN for i in 1 2 3; do apk add --no-cache libc6-compat openssl && exit 0; sleep 3; done; \
+    sed -i 's|https://|http://|g' /etc/apk/repositories && apk add --no-cache libc6-compat openssl
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -13,7 +16,8 @@ RUN npm install
 # Stage 2: Builder
 # ============================================================
 FROM node:20-alpine AS builder
-RUN apk add --no-cache openssl
+RUN for i in 1 2 3; do apk add --no-cache openssl && exit 0; sleep 3; done; \
+    sed -i 's|https://|http://|g' /etc/apk/repositories && apk add --no-cache openssl
 WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
@@ -36,7 +40,8 @@ RUN npm run build
 # Stage 3: Runner (imagem final com PostgreSQL embutido opcional)
 # ============================================================
 FROM node:20-alpine AS runner
-RUN apk add --no-cache openssl postgresql postgresql-contrib su-exec
+RUN for i in 1 2 3; do apk add --no-cache openssl postgresql postgresql-contrib su-exec && exit 0; sleep 3; done; \
+    sed -i 's|https://|http://|g' /etc/apk/repositories && apk add --no-cache openssl postgresql postgresql-contrib su-exec
 WORKDIR /app
 
 ENV NODE_ENV=production
