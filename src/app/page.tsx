@@ -254,9 +254,9 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
             // Ajusta tela inicial caso seja rota específica
             if (isQuizDirect) {
               setCurrentScreen('HUB_QUIZ');
-            } else if (isAprenderRoute) {
+            } else if (aprenderActive) {
               setCurrentScreen('HUB');
-            } else if (isTriagemRoute) {
+            } else if (triagemActive) {
               setCurrentScreen('PRIVACY');
             } else if (mergedConfig.screens && mergedConfig.screens.length > 0 && !mergedConfig.screens.some((s: any) => s.id === 'WELCOME')) {
               setCurrentScreen(mergedConfig.screens[0].id as ScreenId);
@@ -871,7 +871,8 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
 
             {/* Ações Separadas e Evidentes: Autoexame vs Quero Aprender */}
             {(() => {
-              const hasTriagem = modulosAtivos.includes('triagem');
+              // Em rotas educativas (/aprender, /quiz, /quiz-educativo) nunca exibe o Autoexame
+              const hasTriagem = modulosAtivos.includes('triagem') && !isAprenderRoute;
               const hasAprendizado = modulosAtivos.includes('aprendizado');
 
               // Se a rota for estritamente de triagem (/triagem), NUNCA exibe Quiz ou Aprender
