@@ -28,7 +28,8 @@ import {
   ListPlus,
   Sparkles,
   HelpCircle,
-  MapPin
+  MapPin,
+  Focus
 } from 'lucide-react';
 
 import ScreenNode from './nodes/ScreenNode';
@@ -362,7 +363,7 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
       if (defaultFormConfig.nodes && defaultFormConfig.edges) {
         setNodes(defaultFormConfig.nodes as Node[]);
         setEdges(defaultFormConfig.edges as Edge[]);
-        window.requestAnimationFrame(() => fitView());
+        window.requestAnimationFrame(() => fitView({ padding: 0.2, minZoom: 0.02, duration: 400 }));
       }
     }
   };
@@ -395,7 +396,7 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     });
 
     setNodes(layoutedNodes);
-    window.requestAnimationFrame(() => fitView());
+    window.requestAnimationFrame(() => fitView({ padding: 0.2, minZoom: 0.02, duration: 400 }));
   };
 
   // Enriquece os nós com as ações diretas estilo n8n
@@ -510,9 +511,12 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
           onNodeClick={onNodeClick}
           onPaneClick={onPaneClick}
           fitView
+          fitViewOptions={{ padding: 0.2, minZoom: 0.02 }}
+          minZoom={0.02}
+          maxZoom={2.5}
         >
           <Background color="#ccc" gap={16} />
-          <Controls />
+          <Controls fitViewOptions={{ padding: 0.2, minZoom: 0.02, duration: 400 }} />
           
           {/* Barra de Ações Rápidas Superior (Estilo n8n) */}
           <Panel position="top-left" style={{ background: '#fff', padding: '10px 14px', borderRadius: '10px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -550,6 +554,13 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
 
           {/* Painel Superior Direito */}
           <Panel position="top-right" style={{ background: '#fff', padding: '8px', borderRadius: '8px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)', display: 'flex', gap: '8px' }}>
+            <button 
+              onClick={() => fitView({ padding: 0.2, minZoom: 0.02, duration: 400 })} 
+              style={{ background: '#F3F4F6', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '36px', height: '36px', borderRadius: '6px', color: '#4B5563', border: '1px solid #E5E7EB', cursor: 'pointer' }}
+              title="Enquadrar / Ver Mapa Completo"
+            >
+              <Focus size={18} />
+            </button>
             <button 
               onClick={onLayout} 
               style={{ background: '#F3F4F6', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '36px', height: '36px', borderRadius: '6px', color: '#4B5563', border: '1px solid #E5E7EB', cursor: 'pointer' }}
