@@ -109,10 +109,12 @@ export async function POST(request: Request) {
       },
     });
 
-    // Definir quais modelos serão criados para este município
+    // Definir quais modelos serão criados para este município:
+    // Por padrão instala TODOS os modelos disponíveis oficiais (Hanseníase v2, Dengue, Tuberculose, Quiz)
+    const allAvailableKeys = Object.keys(AVAILABLE_TEMPLATES);
     const templatesToInstall = Array.isArray(selectedTemplates) && selectedTemplates.length > 0
       ? selectedTemplates
-      : ['hanseniase', 'quiz'];
+      : allAvailableKeys;
 
     const workspacesData = templatesToInstall
       .map((key: string) => AVAILABLE_TEMPLATES[key])
@@ -122,6 +124,10 @@ export async function POST(request: Request) {
         nome: t.name,
         slug: t.slug,
         tipo: t.type,
+        patologia: t.patologia || (t.type === 'quiz' ? 'educativo' : 'hanseniase'),
+        motorVersao: (t.patologia === 'hanseniase' ? 'shadow' : 'v1') as 'shadow' | 'v1',
+        versaoQuestionario: '2.0.0',
+        versaoCatalogo: '2.0.0',
         configFormulario: t.config,
         configRegras: t.defaultRules,
         ativo: true,

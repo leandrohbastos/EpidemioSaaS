@@ -1,5 +1,6 @@
 import prisma from '../src/lib/db';
 import * as bcrypt from 'bcryptjs';
+import { AVAILABLE_TEMPLATES } from '../src/lib/templates';
 import { defaultFormConfig } from '../src/lib/defaultFormConfig';
 import { defaultQuizConfig } from '../src/lib/defaultQuizConfig';
 
@@ -12,6 +13,7 @@ async function main() {
     update: {
       ativo: true,
       motorVersao: 'shadow',
+      configFormulario: defaultFormConfig,
     },
     create: {
       nome: 'Arari',
@@ -27,35 +29,40 @@ async function main() {
 
   console.log('✅ Município Arari sincronizado em modo shadow (Motor v2).');
 
-  // 2. Garantir Workspaces modelo para Arari
-  const existingWorkspaces = await prisma.formWorkspace.count({ where: { municipalityId: arari.id } });
-  if (existingWorkspaces === 0) {
-    await prisma.formWorkspace.createMany({
-      data: [
-        {
+  // 2. Garantir Workspaces modelo para Arari (Todos os 4 modelos oficiais)
+  for (const template of Object.values(AVAILABLE_TEMPLATES)) {
+    await prisma.formWorkspace.upsert({
+      where: {
+        municipalityId_slug: {
           municipalityId: arari.id,
-          nome: 'Triagem Hanseníase',
-          slug: 'triagem',
-          tipo: 'formulario',
-          patologia: 'hanseniase',
-          motorVersao: 'shadow',
-          versaoQuestionario: '2.0.0',
-          versaoCatalogo: '2.0.0',
-          configFormulario: defaultFormConfig,
-          configRegras: defaultFormConfig.rules || [],
+          slug: template.slug,
         },
-        {
-          municipalityId: arari.id,
-          nome: 'Quiz Educativo',
-          slug: 'quiz-educativo',
-          tipo: 'quiz',
-          configFormulario: defaultQuizConfig,
-          configRegras: [],
-        },
-      ],
+      },
+      update: {
+        nome: template.name,
+        tipo: template.type,
+        patologia: template.patologia || (template.type === 'quiz' ? 'educativo' : 'hanseniase'),
+        motorVersao: (template.patologia === 'hanseniase' ? 'shadow' : 'v1') as 'shadow' | 'v1',
+        configFormulario: template.config,
+        configRegras: template.defaultRules || [],
+        ativo: true,
+      },
+      create: {
+        municipalityId: arari.id,
+        nome: template.name,
+        slug: template.slug,
+        tipo: template.type,
+        patologia: template.patologia || (template.type === 'quiz' ? 'educativo' : 'hanseniase'),
+        motorVersao: (template.patologia === 'hanseniase' ? 'shadow' : 'v1') as 'shadow' | 'v1',
+        versaoQuestionario: '2.0.0',
+        versaoCatalogo: '2.0.0',
+        configFormulario: template.config,
+        configRegras: template.defaultRules || [],
+        ativo: true,
+      },
     });
-    console.log('✅ Workspaces modelo criados (Triagem Hanseníase v2 + Quiz).');
   }
+  console.log('✅ Workspaces modelo sincronizados para Arari (Hanseníase v2, Dengue, Tuberculose, Quiz).');
 
   // 3. Garantir Unidades de Saúde de Arari (Com capacidades v2 e fallback)
   const existingUnits = await prisma.healthUnit.count({ where: { municipalityId: arari.id } });
