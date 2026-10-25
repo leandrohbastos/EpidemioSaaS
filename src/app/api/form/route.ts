@@ -28,6 +28,7 @@ export async function GET(request: Request) {
             corPrincipal: '#2E7D5B',
             corSecundaria: '#D98E6A',
             ativo: true,
+            motorVersao: 'v2',
             configFormulario: defaultFormConfig,
           },
         });

@@ -105,6 +105,7 @@ export async function POST(request: Request) {
         logoUrl: logoUrl ? String(logoUrl).trim().substring(0, 300) : null,
         modulosAtivos: sanitizedModulos,
         moduloPadrao: sanitizedModuloPadrao,
+        motorVersao: 'v2',
         ativo: true,
       },
     });
@@ -125,7 +126,7 @@ export async function POST(request: Request) {
         slug: t.slug,
         tipo: t.type,
         patologia: t.patologia || (t.type === 'quiz' ? 'educativo' : 'hanseniase'),
-        motorVersao: (t.patologia === 'hanseniase' ? 'shadow' : 'v1') as 'shadow' | 'v1',
+        motorVersao: (t.patologia === 'hanseniase' ? 'v2' : 'v1') as 'v2' | 'v1',
         versaoQuestionario: '2.0.0',
         versaoCatalogo: '2.0.0',
         configFormulario: t.config,

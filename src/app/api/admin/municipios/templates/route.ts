@@ -92,7 +92,7 @@ export async function POST(request: Request) {
         slug: targetSlug,
         tipo: template.type,
         patologia: template.patologia || (template.type === 'quiz' ? 'educativo' : 'hanseniase'),
-        motorVersao: (template.patologia === 'hanseniase' ? 'shadow' : 'v1') as 'shadow' | 'v1',
+        motorVersao: (template.patologia === 'hanseniase' ? 'v2' : 'v1') as 'v2' | 'v1',
         versaoQuestionario: '2.0.0',
         versaoCatalogo: '2.0.0',
         configFormulario: template.config,

@@ -64,6 +64,7 @@ export async function POST(request: Request) {
               corPrincipal: '#2E7D5B',
               corSecundaria: '#D98E6A',
               ativo: true,
+              motorVersao: 'v2',
               configFormulario: defaultFormConfig,
             },
           }).catch(() => null);

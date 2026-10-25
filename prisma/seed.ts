@@ -12,7 +12,7 @@ async function main() {
     where: { slug: 'arari' },
     update: {
       ativo: true,
-      motorVersao: 'shadow',
+      motorVersao: 'v2',
       configFormulario: defaultFormConfig,
     },
     create: {
@@ -22,12 +22,12 @@ async function main() {
       corPrincipal: '#2E7D5B',
       corSecundaria: '#D98E6A',
       ativo: true,
-      motorVersao: 'shadow',
+      motorVersao: 'v2',
       configFormulario: defaultFormConfig,
     },
   });
 
-  console.log('✅ Município Arari sincronizado em modo shadow (Motor v2).');
+  console.log('✅ Município Arari sincronizado no Motor Clínico v2 Oficial.');
 
   // 2. Garantir Workspaces modelo para Arari (Todos os 4 modelos oficiais)
   for (const template of Object.values(AVAILABLE_TEMPLATES)) {
@@ -42,7 +42,7 @@ async function main() {
         nome: template.name,
         tipo: template.type,
         patologia: template.patologia || (template.type === 'quiz' ? 'educativo' : 'hanseniase'),
-        motorVersao: (template.patologia === 'hanseniase' ? 'shadow' : 'v1') as 'shadow' | 'v1',
+        motorVersao: (template.patologia === 'hanseniase' ? 'v2' : 'v1') as 'v2' | 'v1',
         configFormulario: template.config,
         configRegras: template.defaultRules || [],
         ativo: true,
@@ -53,7 +53,7 @@ async function main() {
         slug: template.slug,
         tipo: template.type,
         patologia: template.patologia || (template.type === 'quiz' ? 'educativo' : 'hanseniase'),
-        motorVersao: (template.patologia === 'hanseniase' ? 'shadow' : 'v1') as 'shadow' | 'v1',
+        motorVersao: (template.patologia === 'hanseniase' ? 'v2' : 'v1') as 'v2' | 'v1',
         versaoQuestionario: '2.0.0',
         versaoCatalogo: '2.0.0',
         configFormulario: template.config,
@@ -62,7 +62,7 @@ async function main() {
       },
     });
   }
-  console.log('✅ Workspaces modelo sincronizados para Arari (Hanseníase v2, Dengue, Tuberculose, Quiz).');
+  console.log('✅ Workspaces modelo sincronizados para Arari (Hanseníase v2 Oficial, Dengue, Tuberculose, Quiz).');
 
   // 3. Garantir Unidades de Saúde de Arari (Com capacidades v2 e fallback)
   const existingUnits = await prisma.healthUnit.count({ where: { municipalityId: arari.id } });

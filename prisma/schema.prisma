@@ -42,7 +42,7 @@ model Municipality {
   moduloPadrao     String           @default("triagem") @map("modulo_padrao") // Módulo padrão quando acessa /[slug] raiz
   configFormulario Json?           @map("config_formulario") // Estrutura visual e perguntas do form
   configRegras     Json?           @map("config_regras")     // Regras lógicas de triagem e pontuação
-  motorVersao        EngineMode      @default(v1) @map("motor_versao")
+  motorVersao        EngineMode      @default(v2) @map("motor_versao")
   configRoteamento   Json?           @map("config_roteamento") // matriz necessidade -> tipo de serviço
   politicaContato    Json?           @map("politica_contato")  // NIVEL_1 ou NIVEL_2 p/ contato nunca examinado
   createdAt      DateTime          @default(now()) @map("created_at")
@@ -65,7 +65,7 @@ model FormWorkspace {
   tipo            String           @default("formulario") // formulario | quiz
   configFormulario Json?           @map("config_formulario")
   configRegras    Json?            @map("config_regras")
-  motorVersao        EngineMode      @default(v1) @map("motor_versao") // sobrepõe o do município
+  motorVersao        EngineMode      @default(v2) @map("motor_versao") // sobrepõe o do município
   catalogoRegras     Json?           @map("catalogo_regras")           // RuleCatalog v2
   versaoQuestionario String          @default("1.0.0") @map("versao_questionario")
   versaoCatalogo     String          @default("1.0.0") @map("versao_catalogo")
