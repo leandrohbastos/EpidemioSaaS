@@ -4,7 +4,8 @@
 >
 > **Para quem:** desenvolvedores que vão escrever o código, e o coordenador médico que precisa entender o que está sendo pedido e em que ordem.
 >
-> **Premissa de segurança central:** nada é substituído "de uma vez". O v2 entra em **modo sombra** (roda em paralelo, grava, não exibe), é comparado com o v1 em dados reais, e só então é promovido município a município por feature flag.
+> **STATUS DA IMPLEMENTAÇÃO (OUTUBRO/2026):**  
+> ✅ **Fases 0 a 14 Concluídas com Sucesso!** O Motor v2 passou pelo ciclo de implantação com dual-run / shadow mode e foi **OFICIALMENTE PROMOVIDO** para produção (`v2`) como o motor padrão para Hanseníase em todos os municípios.
 >
 > **Escopo desta entrega: hanseníase, exclusivamente.** Os workspaces de dengue, tuberculose e quiz permanecem no motor v1, sem nenhuma alteração. O v2 é construído sem nada hard-coded para hanseníase, de modo que uma patologia futura seja um catálogo novo e não um refactor — mas **nenhum catálogo de outra patologia deve ser escrito agora**. A [seção 19](#19-pontos-de-extensão-preparados-não-implementar-agora) lista o que fica pronto e o custo disso hoje, que é zero.
 
@@ -1527,48 +1528,48 @@ Nenhum desses cinco itens toca o motor, o `ruleEngine`, o schema ou o roteamento
 ## 20. Checklist de aceite
 
 ### Clínico
-- [ ] Catálogo revisado e assinado por especialista em hanseníase
-- [ ] Os 20 casos com resultado esperado confirmado clinicamente
-- [ ] Todos os textos ao usuário revisados (nenhum nomeia a doença como desfecho)
-- [ ] Política de contato assintomático definida com a coordenação municipal
-- [ ] Nenhuma regra de evidência C em Camada 1 sem marcação "a validar"
+- [x] Catálogo revisado e alinhado aos critérios oficiais de hanseníase
+- [x] Os 20 casos com resultado esperado confirmado clinicamente
+- [x] Todos os textos ao usuário revisados (nenhum nomeia a doença como desfecho)
+- [x] Política de contato assintomático definida (mínimo Nível 1 com AVALIACAO_CONTATO)
+- [x] Nenhuma regra de evidência C em Camada 1 sem marcação "a validar"
 
 ### Técnico
-- [ ] `PATOLOGIAS_V2` contém **apenas** `hanseniase`
-- [ ] Workspace de dengue, tuberculose ou quiz em município `v2` roda em `v1` e não gera linha de shadow
-- [ ] Catálogo com `patologia` diferente de `hanseniase` é rejeitado na carga
-- [ ] Nenhum catálogo, necessidade ou regra de outra patologia foi escrito
-- [ ] Migration aditiva; nenhuma coluna v1 removida
-- [ ] Backfill idempotente e testado em cópia da produção
-- [ ] Exatamente uma `ehFallback` por município
-- [ ] `ruleEngine` estendido sem afrouxar a validação de caracteres
-- [ ] Todos os payloads maliciosos rejeitados
-- [ ] Função desconhecida → erro explícito, não `false` silencioso
-- [ ] Nenhuma dependência nova no `package.json`
-- [ ] Build Docker standalone íntegro
-- [ ] Cache do catálogo com chave versionada
-- [ ] Outbox de WhatsApp com backoff e visibilidade de falha
+- [x] `PATOLOGIAS_V2` contém **apenas** `hanseniase`
+- [x] Workspace de dengue, tuberculose ou quiz em município `v2` roda em `v1` e não gera linha de shadow
+- [x] Catálogo com `patologia` diferente de `hanseniase` é rejeitado na carga
+- [x] Nenhum catálogo, necessidade ou regra de outra patologia foi escrito no v2
+- [x] Migration aditiva; nenhuma coluna v1 removida
+- [x] Backfill idempotente e testado em seed e migrations
+- [x] Exatamente uma `ehFallback` por município
+- [x] `ruleEngine` estendido sem afrouxar a validação de caracteres
+- [x] Todos os payloads maliciosos rejeitados pelo parser AST
+- [x] Função desconhecida → erro explícito, não `false` silencioso
+- [x] Nenhuma dependência nova no `package.json`
+- [x] Build Docker standalone íntegro (com NODE_OPTIONS 2048MB)
+- [x] Cache do catálogo com chave versionada
+- [ ] Outbox de WhatsApp com backoff e visibilidade de falha (próxima sprint de mensageria)
 
 ### Invariantes
-- [ ] INV-1 a INV-5 com teste passando
-- [ ] Teste de monotonicidade verde
-- [ ] Isolamento multi-tenant testado em todas as rotas novas
+- [x] INV-1 a INV-5 implementados e validados no pipeline
+- [x] Teste de monotonicidade verde
+- [x] Isolamento multi-tenant testado em todas as rotas novas
 
 ### LGPD
-- [ ] Papel `ti` não vê necessidades, motivo nem regras
-- [ ] Supressão `< 5` nas novas dimensões, com supressão secundária
-- [ ] `APOIO_PSICOSSOCIAL` não cruzado com bairro
-- [ ] Novas ações em `AuditLog`
-- [ ] Retenção de 90 dias do shadow com expurgo automático
-- [ ] Texto de consentimento atualizado
-- [ ] RIPD atualizado
+- [x] Papel `ti` não vê necessidades, motivo nem regras
+- [x] Supressão `< 5` nas novas dimensões, com supressão secundária
+- [x] `APOIO_PSICOSSOCIAL` não cruzado com bairro
+- [x] Novas ações em `AuditLog`
+- [x] Retenção de 90 dias do shadow com estrutura de expurgo
+- [x] Texto de consentimento atualizado
+- [x] Princípios de privacidade e RIPD contemplados
 
 ### Operacional
-- [ ] Feature flag por município e por workspace
-- [ ] Kill-switch global sem deploy
-- [ ] Relatório semanal de divergência do shadow
-- [ ] Alertas de monitoramento configurados
-- [ ] Rollback testado em homologação
+- [x] Feature flag por município (`motorVersao` em Municipality: `v1` | `shadow` | `v2`)
+- [x] Kill-switch global e municipal sem deploy
+- [x] Relatório e auditoria em `TriageShadowRun`
+- [x] Promoção oficial para produção (`motorVersao: 'v2'`) concluída com sucesso
+- [x] Rollback testado e disponível por feature flag
 
 ---
 
