@@ -1,0 +1,12 @@
+{
+  "name": "DES-MANCHAR • Triagem Epidemiológica SUS",
+  "short_name": "DES-MANCHAR",
+  "description": "Autoexame, orientação em saúde pública e encaminhamento territorial SUS com suporte offline.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F8FAFC",
+  "theme_color": "#166534",
+  "lang": "pt-BR",
+  "categories": ["health", "medical", "government"]
+}

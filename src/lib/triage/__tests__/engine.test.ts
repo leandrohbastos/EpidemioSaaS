@@ -10,6 +10,7 @@ import { encryptFieldSafe, decryptFieldSafe } from '../../crypto';
 import { checkRateLimit } from '../../rateLimit';
 import { resolveEngineMode } from '../mode';
 import { lintForbiddenTerms } from '../catalog';
+import { buildPreSinanMirror, formatPreSinanText } from '../../sinanMirror';
 
 export function runTests(): { total: number; passed: number; failed: number; errors: string[] } {
   let passed = 0;
@@ -431,6 +432,47 @@ export function runTests(): { total: number; passed: number; failed: number; err
     rejeitouErroC2 = true;
   }
   assert(rejeitouErroC2, 'Catálogo: validateRuleCatalog rejeita erro de sintaxe na Camada 2');
+
+  // ─────────────────────────────────────────────────────────
+  // 8. Testes de Onda 4 (Espelho Pré-SINAN / e-SUS APS)
+  // ─────────────────────────────────────────────────────────
+  const sinanSample = buildPreSinanMirror({
+    sessionId: 'sess_sinan_01',
+    createdAt: '2026-12-17T12:00:00.000Z',
+    municipalityName: 'Arari',
+    municipalityIbge: '2101004',
+    patologia: 'hanseniase',
+    paciente: { nome: 'Maria Teste', bairro: 'Centro', whatsapp: '98999990000' },
+    result: {
+      prioridade: 'NIVEL_3',
+      prazoDias: 7,
+      servicoTipo: 'UBS_TERRITORIAL',
+      unidadeIndicada: 'UBS Centro',
+      motivo: 'Alteração de sensibilidade em mancha',
+      scoreOrdinal: 14,
+      alertas: JSON.stringify(['Mancha com perda de sensibilidade']),
+      necessidades: ['AVALIACAO_MEDICA'],
+    },
+    responses: [
+      { fieldId: 'SINAIS_001', valor: JSON.stringify(['manchas']) },
+      { fieldId: 'MANCHA_SENSIBILIDADE', valor: 'sim' },
+    ],
+  });
+  assert(
+    sinanSample.fichaReferencia.cidInvestigacaoSugerido.includes('A30') &&
+      sinanSample.avisoLegal.includes('Não substitui avaliação clínica'),
+    'Pré-SINAN: Mapeia CID de investigação A30 com aviso legal obrigatório'
+  );
+  assert(
+    sinanSample.camposClinicosMapeados.alteracaoSensibilidade === 'sim' &&
+      sinanSample.classificacaoTriagem.prioridade === 'NIVEL_3',
+    'Pré-SINAN: Mapeia alteração de sensibilidade e prioridade NIVEL_3'
+  );
+  const sinanText = formatPreSinanText(sinanSample);
+  assert(
+    sinanText.includes('Maria Teste') && sinanText.includes('UBS Centro') && sinanText.includes('A30'),
+    'Pré-SINAN: Gera texto formatado para colagem no e-SUS PEC'
+  );
 
   const total = passed + failed;
   console.log(`\n🏁 Resultado: ${passed}/${total} asserções passaram com sucesso.`);

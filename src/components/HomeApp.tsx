@@ -4,6 +4,13 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Send } from 'lucide-react';
 import { defaultFormConfig } from '@/lib/defaultFormConfig';
 import { evaluateSafeCondition } from '@/lib/ruleEngine';
+import {
+  enqueueOfflineSubmission,
+  flushOfflineQueue,
+  getOfflineQueue,
+  loadFormConfigCache,
+  saveFormConfigCache,
+} from '@/lib/offlineQueue';
 
 // ============================================================
 // Tipos
@@ -202,6 +209,47 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
   // Form Config Dynamic State
   const [formConfig, setFormConfig] = useState<any>(defaultFormConfig);
 
+  // PWA Offline-First State (F2)
+  const [isOnline, setIsOnline] = useState(true);
+  const [offlinePendingCount, setOfflinePendingCount] = useState(0);
+  const [offlineSaved, setOfflineSaved] = useState(false);
+  const [syncingOffline, setSyncingOffline] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setIsOnline(navigator.onLine);
+    setOfflinePendingCount(getOfflineQueue().length);
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    }
+
+    const handleSync = async () => {
+      if (!navigator.onLine) return;
+      const pending = getOfflineQueue().length;
+      if (pending === 0) return;
+      setSyncingOffline(true);
+      const res = await flushOfflineQueue();
+      setOfflinePendingCount(res.remaining);
+      setSyncingOffline(false);
+    };
+
+    const onOnline = () => {
+      setIsOnline(true);
+      handleSync();
+    };
+    const onOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    if (navigator.onLine) handleSync();
+
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
   // Carrega configuração do município
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -290,6 +338,12 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
               screens: (data.screens && data.screens.length > 0) ? data.screens : defaultFormConfig.screens,
             };
             setFormConfig(mergedConfig);
+            saveFormConfigCache(`${pathParts[0] || 'arari'}_${wsSlug || 'default'}`, {
+              mergedConfig,
+              municipalityName: data.municipality?.nome,
+              theme: data.municipality?.theme,
+              modulosAtivos: data.modulosAtivos,
+            });
 
             // Ajusta tela inicial caso seja rota específica
             if (isQuizDirect) {
@@ -317,6 +371,18 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
           }
         } catch (err) {
           console.error('Erro ao buscar município:', err);
+          const cached = loadFormConfigCache<any>(`${pathParts[0] || 'arari'}_${wsSlug || 'default'}`);
+          if (cached?.mergedConfig) {
+            setFormConfig(cached.mergedConfig);
+            if (cached.municipalityName) setMunicipalityName(cached.municipalityName);
+            if (cached.theme) {
+              setThemeColors({
+                primary: cached.theme.primaryColor || '#2A6E4B',
+                secondary: cached.theme.secondaryColor || '#C97B4B',
+              });
+            }
+            if (Array.isArray(cached.modulosAtivos)) setModulosAtivos(cached.modulosAtivos);
+          }
         } finally {
           setLoading(false);
         }
@@ -629,26 +695,49 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
     if (isSubmittingRef.current) return;
     isSubmittingRef.current = true;
     setSubmitError(null);
+    setOfflineSaved(false);
     setLoading(true);
     setCurrentScreen('PROCESSING');
+    const payload = {
+      municipalityId: formConfig?.municipality?.id || slug,
+      workspaceId: formConfig?.workspaceId || null,
+      qrSourceId,
+      nome: nome || 'Paciente Anônimo',
+      whatsapp: whatsapp || null,
+      aceitouLGPD: consentiu,
+      aceitaWhatsApp: Boolean(aceitaWhatsApp && whatsapp.trim().length > 8),
+      bairro: locBairro || bairro || null,
+      pontoReferencia: locRef || pontoReferencia || null,
+      latitude: coords?.lat || gpsCoordinates?.lat || null,
+      longitude: coords?.lng || gpsCoordinates?.lng || null,
+      responses,
+    };
+
+    const saveOfflineFallback = () => {
+      const nextQueue = enqueueOfflineSubmission(payload);
+      setOfflinePendingCount(nextQueue.length);
+      setOfflineSaved(true);
+      try {
+        const pathParts = window.location.pathname.replace(/^\//, '').split('/');
+        const wsSlug = pathParts[1] || 'default';
+        sessionStorage.removeItem(`epidemio_draft_${slug}_${wsSlug}`);
+      } catch {
+        // ignora erro de storage
+      }
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      saveOfflineFallback();
+      isSubmittingRef.current = false;
+      setLoading(false);
+      return;
+    }
+
     try {
       const res = await fetch('/api/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          municipalityId: formConfig?.municipality?.id || slug,
-          workspaceId: formConfig?.workspaceId || null,
-          qrSourceId,
-          nome: nome || 'Paciente Anônimo',
-          whatsapp: whatsapp || null,
-          aceitouLGPD: consentiu,
-          aceitaWhatsApp: Boolean(aceitaWhatsApp && whatsapp.trim().length > 8),
-          bairro: locBairro || bairro || null,
-          pontoReferencia: locRef || pontoReferencia || null,
-          latitude: coords?.lat || gpsCoordinates?.lat || null,
-          longitude: coords?.lng || gpsCoordinates?.lng || null,
-          responses,
-        }),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         const result = await res.json();
@@ -667,7 +756,7 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
       }
     } catch (e) {
       console.error('Erro de conexão ao enviar triagem:', e);
-      setSubmitError('Sem conexão estável com o servidor. Suas respostas estão salvas; tente enviar novamente.');
+      saveOfflineFallback();
     } finally {
       isSubmittingRef.current = false;
       setLoading(false);
@@ -952,6 +1041,55 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
 
   return (
     <div className="app-container" style={containerThemeStyle}>
+
+      {(!isOnline || offlinePendingCount > 0) && (
+        <div
+          role="status"
+          style={{
+            background: !isOnline ? '#FEF3C7' : '#EFF6FF',
+            color: !isOnline ? '#92400E' : '#1E40AF',
+            borderBottom: `1px solid ${!isOnline ? '#FDE68A' : '#BFDBFE'}`,
+            padding: '8px 14px',
+            fontSize: 12.5,
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
+        >
+          <span>
+            {!isOnline
+              ? `📵 Modo Offline ativo${offlinePendingCount > 0 ? ` • ${offlinePendingCount} triagem(ns) na fila` : ' • Suas respostas serão salvas localmente'}`
+              : `☁️ ${offlinePendingCount} triagem(ns) aguardando sincronização`}
+          </span>
+          {isOnline && offlinePendingCount > 0 && (
+            <button
+              type="button"
+              disabled={syncingOffline}
+              onClick={async () => {
+                setSyncingOffline(true);
+                const r = await flushOfflineQueue();
+                setOfflinePendingCount(r.remaining);
+                setSyncingOffline(false);
+              }}
+              style={{
+                background: '#1D4ED8',
+                color: '#fff',
+                border: 'none',
+                borderRadius: 6,
+                padding: '4px 10px',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {syncingOffline ? 'Sincronizando...' : 'Sincronizar agora'}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* ---- Header ---- */}
       {!isFullscreen && (
@@ -1679,10 +1817,30 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
           </div>
         )}
 
-        {/* ---- T019B: Processando / Erro 3G com Retry ---- */}
+        {/* ---- T019B: Processando / Erro 3G com Retry / Salvo Offline ---- */}
         {currentScreen === 'PROCESSING' && (
           <div style={{ textAlign: 'center', padding: '48px 16px' }} aria-live="polite">
-            {submitError ? (
+            {offlineSaved ? (
+              <div style={{ maxWidth: 440, margin: '0 auto', background: '#F0FDF4', border: '1.5px solid #86EFAC', borderRadius: 16, padding: '28px 20px' }}>
+                <div style={{ fontSize: 42, marginBottom: 12 }} aria-hidden="true">📲</div>
+                <h1 className="screen-title" style={{ fontSize: 22, color: '#166534', marginBottom: 8 }}>
+                  Salvo no aparelho (Offline)
+                </h1>
+                <p style={{ fontSize: 15, color: '#14532D', lineHeight: 1.5, marginBottom: 20 }}>
+                  Você está sem internet no momento. Seus dados foram guardados com segurança neste aparelho e serão enviados automaticamente para a equipe de saúde assim que o sinal voltar.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setOfflineSaved(false);
+                    setCurrentScreen('WELCOME');
+                  }}
+                >
+                  Concluir e voltar ao início
+                </button>
+              </div>
+            ) : submitError ? (
               <div style={{ maxWidth: 440, margin: '0 auto', background: '#FEF2F2', border: '1.5px solid #FCA5A5', borderRadius: 16, padding: '28px 20px' }}>
                 <div style={{ fontSize: 42, marginBottom: 12 }} aria-hidden="true">📡</div>
                 <h1 className="screen-title" style={{ fontSize: 22, color: '#991B1B', marginBottom: 8 }}>

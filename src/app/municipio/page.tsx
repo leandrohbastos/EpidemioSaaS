@@ -105,6 +105,9 @@ export default function MunicipioPage() {
   const [stats, setStats] = useState<DashStats | null>(null);
   const [loading, setLoading] = useState(false);
   const [selectedSession, setSelectedSession] = useState<TriageSession | null>(null);
+  const [preSinanData, setPreSinanData] = useState<{ mirror: any; textoProntuario: string } | null>(null);
+  const [loadingPreSinan, setLoadingPreSinan] = useState(false);
+  const [copiedPreSinan, setCopiedPreSinan] = useState(false);
 
   // Export filters
   const [filterClass, setFilterClass] = useState('todos');
@@ -1439,7 +1442,7 @@ export default function MunicipioPage() {
               </div>
 
               <button
-                onClick={() => setSelectedSession(null)}
+                onClick={() => { setSelectedSession(null); setPreSinanData(null); }}
                 style={{ background: 'none', border: 'none', color: '#6B7280', cursor: 'pointer', padding: '6px', borderRadius: '6px', display: 'flex' }}
                 title="Fechar"
               >
@@ -1733,6 +1736,60 @@ export default function MunicipioPage() {
                 </div>
               )}
 
+              {/* Espelho Pré-SINAN / e-SUS APS (F4) */}
+              {preSinanData && (
+                <div style={{ background: '#EFF6FF', border: '1.5px solid #93C5FD', borderRadius: '12px', padding: '16px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+                    <h4 style={{ margin: 0, fontSize: '13.5px', fontWeight: 800, color: '#1E3A8A' }}>
+                      📋 Espelho Pré-SINAN / e-SUS APS
+                    </h4>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(preSinanData.textoProntuario);
+                          setCopiedPreSinan(true);
+                          setTimeout(() => setCopiedPreSinan(false), 2500);
+                        }}
+                        style={{ padding: '6px 12px', borderRadius: 6, border: 'none', background: '#1D4ED8', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        {copiedPreSinan ? '✅ Copiado!' : 'Copiar para e-SUS PEC'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const blob = new Blob([JSON.stringify(preSinanData.mirror, null, 2)], { type: 'application/json' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `pre-sinan-${selectedSession.id.slice(0, 8)}.json`;
+                          a.click();
+                          URL.revokeObjectURL(url);
+                        }}
+                        style={{ padding: '6px 12px', borderRadius: 6, border: '1px solid #93C5FD', background: '#fff', color: '#1E40AF', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        Baixar JSON
+                      </button>
+                    </div>
+                  </div>
+                  <pre style={{
+                    margin: 0,
+                    background: '#fff',
+                    border: '1px solid #DBEAFE',
+                    borderRadius: 8,
+                    padding: 12,
+                    fontSize: 12,
+                    lineHeight: 1.5,
+                    color: '#0F172A',
+                    whiteSpace: 'pre-wrap',
+                    maxHeight: 240,
+                    overflowY: 'auto'
+                  }}>
+                    {preSinanData.textoProntuario}
+                  </pre>
+                </div>
+              )}
+
             </div>
 
             {/* Rodapé com Ações e Controle de Desfecho */}
@@ -1777,10 +1834,54 @@ export default function MunicipioPage() {
                 >
                   <Printer size={15} /> Imprimir Ficha
                 </button>
+                {user?.papel !== 'ti' && (
+                  <button
+                    type="button"
+                    disabled={loadingPreSinan}
+                    onClick={async () => {
+                      if (preSinanData) {
+                        setPreSinanData(null);
+                        return;
+                      }
+                      setLoadingPreSinan(true);
+                      try {
+                        const res = await fetch(`/api/municipio/pre-sinan?sessionId=${encodeURIComponent(selectedSession.id)}`, {
+                          headers: { Authorization: `Bearer ${token}` },
+                        });
+                        if (res.ok) {
+                          const data = await res.json();
+                          setPreSinanData(data);
+                        } else {
+                          const err = await res.json().catch(() => ({}));
+                          alert(err.error || 'Não foi possível gerar o espelho Pré-SINAN.');
+                        }
+                      } catch {
+                        alert('Erro de rede ao gerar espelho Pré-SINAN.');
+                      } finally {
+                        setLoadingPreSinan(false);
+                      }
+                    }}
+                    style={{
+                      background: preSinanData ? '#DBEAFE' : '#EFF6FF',
+                      border: '1px solid #93C5FD',
+                      color: '#1E40AF',
+                      padding: '8px 14px',
+                      borderRadius: '6px',
+                      fontSize: '13px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}
+                  >
+                    {loadingPreSinan ? 'Gerando...' : preSinanData ? 'Ocultar Pré-SINAN' : 'Espelho Pré-SINAN'}
+                  </button>
+                )}
               </div>
 
               <button
-                onClick={() => setSelectedSession(null)}
+                onClick={() => { setSelectedSession(null); setPreSinanData(null); }}
                 style={{
                   background: primaryColor,
                   border: 'none',
