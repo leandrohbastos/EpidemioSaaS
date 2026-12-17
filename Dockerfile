@@ -2,22 +2,18 @@
 # Stage 1: Dependencies
 # ============================================================
 FROM node:20-alpine AS deps
-# Instalação resiliente: tenta HTTPS 3x; se o TLS do servidor falhar, usa HTTP
-# (os pacotes continuam verificados pelas assinaturas do apk)
-RUN for i in 1 2 3; do apk add --no-cache libc6-compat openssl && exit 0; sleep 3; done; \
-    sed -i 's|https://|http://|g' /etc/apk/repositories && apk add --no-cache libc6-compat openssl
+RUN for i in 1 2 3; do apk add --no-cache libc6-compat openssl && exit 0; sleep 3; done; exit 1
 WORKDIR /app
 
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
-RUN npm install
+RUN npm ci
 
 # ============================================================
 # Stage 2: Builder
 # ============================================================
 FROM node:20-alpine AS builder
-RUN for i in 1 2 3; do apk add --no-cache openssl && exit 0; sleep 3; done; \
-    sed -i 's|https://|http://|g' /etc/apk/repositories && apk add --no-cache openssl
+RUN for i in 1 2 3; do apk add --no-cache openssl && exit 0; sleep 3; done; exit 1
 WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
@@ -29,8 +25,8 @@ RUN mkdir -p /app/public
 # Gera o Prisma Client com base no schema
 RUN npx prisma generate
 
-# Compila o script de seed para JS puro para execução rápida em runtime
-RUN npx esbuild prisma/seed.ts --bundle --platform=node --target=node20 --outfile=prisma/seed.js --external:@prisma/client
+# Compila o script de seed para JS puro usando esbuild local
+RUN ./node_modules/.bin/esbuild prisma/seed.ts --bundle --platform=node --target=node20 --outfile=prisma/seed.js --external:@prisma/client
 
 # Build Next.js em modo standalone (otimizado para Docker e memória controlada)
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -38,16 +34,17 @@ ENV NODE_OPTIONS="--max-old-space-size=2048"
 RUN npm run build
 
 # ============================================================
-# Stage 3: Runner (imagem final com PostgreSQL embutido opcional)
+# Stage 3: Runner (imagem final hardened não-root)
 # ============================================================
 FROM node:20-alpine AS runner
-RUN for i in 1 2 3; do apk add --no-cache openssl postgresql postgresql-contrib su-exec && exit 0; sleep 3; done; \
-    sed -i 's|https://|http://|g' /etc/apk/repositories && apk add --no-cache openssl postgresql postgresql-contrib su-exec
+RUN for i in 1 2 3; do apk add --no-cache openssl && exit 0; sleep 3; done; exit 1
 WORKDIR /app
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
+
+RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nextjs
 
 # Copia artefatos do build standalone
 COPY --from=builder /app/.next/standalone ./
@@ -61,12 +58,11 @@ COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
 COPY --from=builder /app/node_modules/.bin ./node_modules/.bin
 
-# Script de entrada para PostgreSQL embutido + Prisma + Next.js
+# Script de entrada seguro (PostgreSQL externo via docker-compose)
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
-RUN chmod +x /app/docker-entrypoint.sh
+RUN chmod +x /app/docker-entrypoint.sh && chown -R nextjs:nodejs /app
 
-# Volume para persistência dos dados do PostgreSQL embutido
-VOLUME ["/var/lib/postgresql/data"]
+USER nextjs
 
 EXPOSE 3000
 

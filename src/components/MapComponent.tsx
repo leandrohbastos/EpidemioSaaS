@@ -5,40 +5,28 @@ import { MapContainer, TileLayer, Marker, Popup, useMapEvents, useMap } from 're
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
-// Fix for default marker icons in Next.js
-const iconRetinaUrl = 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png';
-const iconUrl = 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png';
-const shadowUrl = 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png';
+// Cache de ícones por cor (evita recriação em render e crash em SSR)
+const iconCache: Record<string, L.Icon> = {};
 
-const DefaultIcon = L.icon({
-  iconUrl,
-  iconRetinaUrl,
-  shadowUrl,
-  iconSize: [25, 41],
-  iconAnchor: [12, 41],
-  popupAnchor: [1, -34],
-  tooltipAnchor: [16, -28],
-  shadowSize: [41, 41],
-});
-L.Marker.prototype.options.icon = DefaultIcon;
-
-// Custom colored icons based on type
-const getIconForType = (tipo: string) => {
+const getIconForType = (tipo?: string | null) => {
   let color = 'blue';
-  const t = tipo.toLowerCase();
+  const t = (tipo || '').toLowerCase();
   if (t.includes('ubs') || t.includes('posto')) color = 'blue';
   else if (t.includes('upa') || t.includes('pronto')) color = 'red';
   else if (t.includes('hospital')) color = 'green';
-  else if (t.includes('referência')) color = 'gold';
+  else if (t.includes('referência') || t.includes('referencia')) color = 'gold';
 
-  return new L.Icon({
-    iconUrl: `https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-${color}.png`,
-    shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
-    iconSize: [25, 41],
-    iconAnchor: [12, 41],
-    popupAnchor: [1, -34],
-    shadowSize: [41, 41]
-  });
+  if (!iconCache[color]) {
+    iconCache[color] = new L.Icon({
+      iconUrl: `https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-${color}.png`,
+      shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+      iconSize: [25, 41],
+      iconAnchor: [12, 41],
+      popupAnchor: [1, -34],
+      shadowSize: [41, 41],
+    });
+  }
+  return iconCache[color];
 };
 
 function ClickEventComponent({ onMapClick }: { onMapClick?: (lat: number, lng: number) => void }) {
@@ -50,11 +38,11 @@ function ClickEventComponent({ onMapClick }: { onMapClick?: (lat: number, lng: n
   return null;
 }
 
-function ChangeViewComponent({ center }: { center: [number, number] }) {
+function ChangeViewComponent({ lat, lng }: { lat: number; lng: number }) {
   const map = useMap();
   useEffect(() => {
-    map.setView(center, map.getZoom());
-  }, [center, map]);
+    map.setView([lat, lng], map.getZoom());
+  }, [lat, lng, map]);
   return null;
 }
 
@@ -84,7 +72,7 @@ export default function MapComponent({
   return (
     <div style={{ height: '100%', width: '100%', borderRadius: 12, overflow: 'hidden', border: '1px solid #E5E7EB' }}>
       <MapContainer center={center} zoom={13} style={{ height: '100%', width: '100%' }}>
-        <ChangeViewComponent center={center} />
+        <ChangeViewComponent lat={centerLat} lng={centerLng} />
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -93,7 +81,7 @@ export default function MapComponent({
         {isEditing && onMapClick && <ClickEventComponent onMapClick={onMapClick} />}
 
         {units.map((unit) => {
-          if (!unit.lat || !unit.lng) return null;
+          if (unit.lat == null || unit.lng == null) return null;
           // Se estiver editando E esta for a unidade sendo editada E tivermos temp coords, usa as temp coords
           const lat = (isEditing && selectedUnitId === unit.id && tempLat !== undefined) ? tempLat : unit.lat;
           const lng = (isEditing && selectedUnitId === unit.id && tempLng !== undefined) ? tempLng : unit.lng;

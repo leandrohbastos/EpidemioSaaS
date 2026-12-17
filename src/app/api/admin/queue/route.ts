@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import { getAuthToken, verifyToken } from '@/lib/auth';
+import { decryptFieldSafe } from '@/lib/crypto';
 
 // Força renderização dinâmica — esta rota lê headers de autenticação
 export const dynamic = 'force-dynamic';
@@ -33,7 +34,6 @@ export async function GET(request: Request) {
       },
       include: {
         result: true,
-        responses: true,
       },
       orderBy: {
         createdAt: 'desc',
@@ -45,8 +45,10 @@ export async function GET(request: Request) {
     const isNominalAllowed = papel === 'saude' || papel === 'gestor' || papel === 'superadmin';
 
     const sanitizedSessions = sessions.map(session => {
-      let nome = session.nome;
-      let whatsapp = session.whatsapp;
+      let nome: string | null = decryptFieldSafe(session.nome);
+      let whatsapp: string | null = decryptFieldSafe(session.whatsapp);
+      const bairro = decryptFieldSafe(session.bairro);
+      const pontoReferencia = decryptFieldSafe(session.pontoReferencia);
 
       if (!isNominalAllowed) {
         nome = 'Paciente ' + session.id.substring(0, 4) + ' (Oculto - LGPD/TI)';
@@ -59,11 +61,15 @@ export async function GET(request: Request) {
 
       try {
         if (session.result?.alertas) alertas = JSON.parse(session.result.alertas);
-      } catch {}
+      } catch (err) {
+        console.error(`[Queue Parse Alertas] Sessão ${session.id}:`, err);
+      }
 
       try {
         if (session.result?.regrasAplicadas) regrasAplicadas = JSON.parse(session.result.regrasAplicadas);
-      } catch {}
+      } catch (err) {
+        console.error(`[Queue Parse Regras] Sessão ${session.id}:`, err);
+      }
 
       if (session.result?.necessidades) {
         necessidades = Array.isArray(session.result.necessidades)
@@ -75,8 +81,8 @@ export async function GET(request: Request) {
         id: session.id,
         nome,
         whatsapp,
-        bairro: session.bairro,
-        pontoReferencia: session.pontoReferencia,
+        bairro: isNominalAllowed ? bairro : 'Oculto (LGPD/TI)',
+        pontoReferencia: isNominalAllowed ? pontoReferencia : null,
         createdAt: session.createdAt,
         statusAcompanhamento: session.status,
         ultimaTela: session.ultimaTela,
@@ -111,6 +117,7 @@ export async function GET(request: Request) {
       PROCURAR_UBS: 3,
       NIVEL_1: 2,
       ATENCAO: 2,
+      NIVEL_0: 1,
       EDUCATIVO: 1,
       INFORMATIVO: 1,
     };
@@ -157,8 +164,11 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
     }
 
-    // RBAC: Usuários com nível visualizador (1) não podem alterar status
-    if (payload.nivelAcesso && payload.nivelAcesso < 2) {
+    // RBAC fail-closed: TI não altera status clínico e visualizadores (< 2) também são bloqueados
+    if (payload.papel === 'ti') {
+      return NextResponse.json({ error: 'Perfil TI não tem permissão para alterar status clínico.' }, { status: 403 });
+    }
+    if (payload.papel !== 'superadmin' && (payload.nivelAcesso ?? 0) < 2) {
       return NextResponse.json({ error: 'Nível de permissão insuficiente para alterar status.' }, { status: 403 });
     }
 

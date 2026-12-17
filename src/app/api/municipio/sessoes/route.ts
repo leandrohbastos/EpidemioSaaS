@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import { getAuthToken, verifyToken } from '@/lib/auth';
+import { decryptFieldSafe } from '@/lib/crypto';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
       },
       include: {
         result: true,
-        responses: true
+        ...(isNominalAllowed ? { responses: true } : {}),
       },
       orderBy: {
         createdAt: 'desc'
@@ -31,20 +32,52 @@ export async function GET(request: Request) {
     });
 
     const sanitized = sessions.map(s => {
-      let r = s.result ? { ...s.result } : null;
-      if (r && !isNominalAllowed) {
-        // Papel TI não vê necessidades, motivo nem regras aplicadas
-        r.necessidades = [];
-        r.motivo = 'Oculto (LGPD/TI)';
-        r.regrasAplicadas = '[]';
-        r.alertas = '[]';
+      if (!isNominalAllowed) {
+        return {
+          id: s.id,
+          municipalityId: s.municipalityId,
+          workspaceId: s.workspaceId,
+          qrSourceId: s.qrSourceId,
+          status: s.status,
+          ultimaTela: s.ultimaTela,
+          createdAt: s.createdAt,
+          updatedAt: s.updatedAt,
+          nome: 'Oculto (LGPD)',
+          whatsapp: '(99) 9****-****',
+          bairro: 'Oculto (LGPD/TI)',
+          pontoReferencia: null,
+          latitude: null,
+          longitude: null,
+          responses: [],
+          result: s.result
+            ? {
+                id: s.result.id,
+                score: s.result.score,
+                classificacao: s.result.classificacao,
+                prioridade: s.result.prioridade,
+                prazoDias: s.result.prazoDias,
+                servicoTipo: s.result.servicoTipo,
+                unidadeIndicada: s.result.unidadeIndicada,
+                usouFallback: s.result.usouFallback,
+                motorVersao: s.result.motorVersao,
+                versaoCatalogo: s.result.versaoCatalogo,
+                necessidades: [],
+                motivo: 'Oculto (LGPD/TI)',
+                motivoRegraId: null,
+                regrasAplicadas: '[]',
+                regrasDisparadas: null,
+                alertas: '[]',
+              }
+            : null,
+        };
       }
 
       return {
         ...s,
-        nome: isNominalAllowed ? s.nome : 'Oculto (LGPD)',
-        whatsapp: isNominalAllowed ? s.whatsapp : '(99) 9****-****',
-        result: r,
+        nome: decryptFieldSafe(s.nome),
+        whatsapp: decryptFieldSafe(s.whatsapp),
+        bairro: decryptFieldSafe(s.bairro),
+        pontoReferencia: decryptFieldSafe(s.pontoReferencia),
       };
     });
 
@@ -56,6 +89,7 @@ export async function GET(request: Request) {
       PROCURAR_UBS: 3,
       NIVEL_1: 2,
       ATENCAO: 2,
+      NIVEL_0: 1,
       EDUCATIVO: 1,
       INFORMATIVO: 1,
     };
@@ -66,6 +100,17 @@ export async function GET(request: Request) {
       if (pA !== pB) return pB - pA;
       return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
     });
+
+    if (isNominalAllowed && sanitized.length > 0) {
+      await prisma.auditLog.create({
+        data: {
+          adminUserId: payload.userId,
+          acao: `Consultou sessões nominais (${sanitized.length} registros)`,
+          tabela: 'response_sessions',
+          registroId: 'sessoes_municipio',
+        },
+      });
+    }
 
     return NextResponse.json(sanitized);
   } catch (error) {

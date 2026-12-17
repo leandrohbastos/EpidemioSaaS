@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import { getAuthToken, verifyToken } from '@/lib/auth';
-import { sanitizeCsvField } from '@/lib/crypto';
+import { sanitizeCsvField, decryptFieldSafe } from '@/lib/crypto';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +13,13 @@ export async function GET(request: Request) {
 
     const payload = verifyToken(token);
     if (!payload) return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
+
+    if (payload.papel === 'ti') {
+      return NextResponse.json(
+        { error: 'Perfil TI não tem permissão para exportar dados clínicos/nominais.' },
+        { status: 403 }
+      );
+    }
 
     const municipalityId = payload.municipalityId;
     if (!municipalityId && payload.papel !== 'superadmin') {
@@ -44,8 +51,23 @@ export async function GET(request: Request) {
       where.municipalityId = targetMunicipalityId;
     }
 
-    if (from) where.createdAt = { ...where.createdAt, gte: new Date(from) };
-    if (to) where.createdAt = { ...where.createdAt, lte: new Date(to) };
+    if (from) {
+      const fromDate = new Date(from);
+      if (!isNaN(fromDate.getTime())) {
+        where.createdAt = { ...where.createdAt, gte: fromDate };
+      }
+    }
+    if (to) {
+      const toDate = new Date(to);
+      if (!isNaN(toDate.getTime())) {
+        toDate.setUTCHours(23, 59, 59, 999);
+        where.createdAt = { ...where.createdAt, lte: toDate };
+      }
+    }
+
+    if (classificacao && classificacao !== 'todos') {
+      where.result = { classificacao };
+    }
 
     const sessions = await prisma.responseSession.findMany({
       where,
@@ -57,20 +79,16 @@ export async function GET(request: Request) {
       take: 2000,
     });
 
-    // Apply classification filter
-    let filtered = sessions;
-    if (classificacao && classificacao !== 'todos') {
-      filtered = sessions.filter(s => s.result?.classificacao === classificacao);
-    }
-
     // LGPD: mask personal and clinical data for non-clinical roles ('ti')
     const isNominalAllowed = payload.papel === 'saude' || payload.papel === 'gestor' || payload.papel === 'superadmin';
 
-    const exportData = filtered.map(s => {
+    const exportData = sessions.map(s => {
       let alertas: string[] = [];
       try {
         if (s.result?.alertas) alertas = JSON.parse(s.result.alertas);
-      } catch {}
+      } catch (err) {
+        console.error(`[Export Parse Alertas] Sessão ${s.id}:`, err);
+      }
 
       let necessidadesStr = '';
       if (s.result?.necessidades) {
@@ -85,8 +103,8 @@ export async function GET(request: Request) {
         data: s.createdAt.toISOString().split('T')[0],
         hora: s.createdAt.toISOString().split('T')[1]?.substring(0, 5) || '',
         municipio: s.municipality?.nome || 'N/A',
-        nome: isNominalAllowed ? (s.nome || 'Anônimo') : 'Oculto (LGPD)',
-        bairro: s.bairro || 'Não informado',
+        nome: isNominalAllowed ? (decryptFieldSafe(s.nome) || 'Anônimo') : 'Oculto (LGPD)',
+        bairro: isNominalAllowed ? (decryptFieldSafe(s.bairro) || 'Não informado') : 'Oculto (LGPD)',
         prioridade: s.result?.prioridade || 'N/A',
         prazoDias: s.result?.prazoDias !== null && s.result?.prazoDias !== undefined ? s.result.prazoDias : '',
         necessidades: isNominalAllowed ? necessidadesStr : 'Oculto (LGPD/TI)',
@@ -102,7 +120,18 @@ export async function GET(request: Request) {
       };
     });
 
-    // Se formato é CSV, retornar com sanitização anti-Formula Injection (CWE-1236)
+    if (exportData.length > 0) {
+      await prisma.auditLog.create({
+        data: {
+          adminUserId: payload.userId,
+          acao: `Exportou relatório (${formato}) com ${exportData.length} registros`,
+          tabela: 'response_sessions',
+          registroId: targetMunicipalityId || 'global',
+        },
+      });
+    }
+
+    // Se formato é CSV, retornar com BOM UTF-8 e sanitização anti-Formula Injection (CWE-1236)
     if (formato === 'csv') {
       const headers = [
         'Data', 'Hora', 'Município', 'Nome', 'Bairro',
@@ -134,7 +163,7 @@ export async function GET(request: Request) {
         ].join(';'));
       });
 
-      return new NextResponse(csvLines.join('\n'), {
+      return new NextResponse('\uFEFF' + csvLines.join('\n'), {
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
           'Content-Disposition': 'attachment; filename=relatorio-desmanchar.csv',

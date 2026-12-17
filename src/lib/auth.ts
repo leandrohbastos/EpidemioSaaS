@@ -1,12 +1,15 @@
 import jwt from 'jsonwebtoken';
 
 function getJwtSecret(): string {
-  const secret = process.env.JWT_SECRET;
-  if (!secret || secret.trim().length === 0) {
-    if (typeof console !== 'undefined') {
-      console.warn('⚠️ [Auth Warning] Variável JWT_SECRET não configurada no ambiente. Utilizando chave interna estável. Configure JWT_SECRET no painel do Coolify/Docker.');
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret || secret.length < 32) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('[Auth Fatal] JWT_SECRET ausente ou menor que 32 caracteres em produção.');
     }
-    return 'epidemiosaas-production-default-jwt-secret-key-32chars-min-2026';
+    if (typeof console !== 'undefined') {
+      console.warn('⚠️ [Auth Warning] JWT_SECRET ausente ou < 32 caracteres; usando chave exclusiva de desenvolvimento.');
+    }
+    return secret && secret.length > 0 ? secret : 'dev-only-epidemiosaas-jwt-secret-min-32-chars';
   }
   return secret;
 }
@@ -17,6 +20,7 @@ export interface TokenPayload {
   papel: string;
   nivelAcesso?: number;
   municipalityId: string | null;
+  tokenVersion?: number;
 }
 
 /**

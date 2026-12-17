@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { Plus, Edit2, Trash2, MapPin, X, Save, AlertCircle } from 'lucide-react';
+import { HEALTH_UNIT_CAPABILITIES } from '@/lib/triage/routing';
 
 // Importa o mapa apenas do lado do cliente
 const MapComponent = dynamic(() => import('./MapComponent'), { ssr: false });
@@ -10,6 +11,7 @@ const MapComponent = dynamic(() => import('./MapComponent'), { ssr: false });
 export default function HealthUnitsManager() {
   const [units, setUnits] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [nivelAcesso, setNivelAcesso] = useState<number>(3);
   
   // State for form
   const [isEditing, setIsEditing] = useState(false);
@@ -23,8 +25,25 @@ export default function HealthUnitsManager() {
     horario: 'Seg a Sex, 08h as 17h',
     telefone: '',
     lat: '',
-    lng: ''
+    lng: '',
+    capacidades: [] as string[],
+    ehReferencia: false,
+    ehFallback: false,
   });
+
+  useEffect(() => {
+    try {
+      const rawUser = localStorage.getItem('muni_user') || localStorage.getItem('admin_user');
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser);
+        if (typeof parsed?.nivelAcesso === 'number') {
+          setNivelAcesso(parsed.nivelAcesso);
+        }
+      }
+    } catch (err) {
+      console.error('Erro ao ler nível de acesso do usuário:', err);
+    }
+  }, []);
 
   const getHeaders = (includeContentType = false) => {
     const token = typeof window !== 'undefined' 
@@ -66,7 +85,10 @@ export default function HealthUnitsManager() {
       horario: 'Seg a Sex, 08h as 17h',
       telefone: '',
       lat: '',
-      lng: ''
+      lng: '',
+      capacidades: ['UBS_TERRITORIAL', 'EQUIPE_APS'],
+      ehReferencia: false,
+      ehFallback: false,
     });
     setIsEditing(true);
   };
@@ -80,10 +102,22 @@ export default function HealthUnitsManager() {
       bairro: unit.bairro,
       horario: unit.horario,
       telefone: unit.telefone || '',
-      lat: unit.lat ? String(unit.lat) : '',
-      lng: unit.lng ? String(unit.lng) : ''
+      lat: unit.lat != null ? String(unit.lat) : '',
+      lng: unit.lng != null ? String(unit.lng) : '',
+      capacidades: Array.isArray(unit.capacidades) ? unit.capacidades : [],
+      ehReferencia: Boolean(unit.ehReferencia),
+      ehFallback: Boolean(unit.ehFallback),
     });
     setIsEditing(true);
+  };
+
+  const toggleCap = (code: string) => {
+    setFormData(prev => ({
+      ...prev,
+      capacidades: prev.capacidades.includes(code)
+        ? prev.capacidades.filter(c => c !== code)
+        : [...prev.capacidades, code],
+    }));
   };
 
   const handleDelete = async (id: string) => {
@@ -141,7 +175,7 @@ export default function HealthUnitsManager() {
   let centerLat = -3.4533;
   let centerLng = -44.8143; // Arari center
   if (units.length > 0) {
-    const validUnits = units.filter(u => u.lat && u.lng);
+    const validUnits = units.filter(u => u.lat != null && u.lng != null);
     if (validUnits.length > 0) {
       centerLat = validUnits[0].lat;
       centerLng = validUnits[0].lng;
@@ -158,9 +192,11 @@ export default function HealthUnitsManager() {
           <>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h2 style={{ fontSize: 20, fontWeight: 600 }}>Unidades de Saúde</h2>
-              <button className="btn btn-primary" style={{ padding: '8px 16px', borderRadius: 8 }} onClick={handleOpenNew}>
-                <Plus size={18} /> Nova Unidade
-              </button>
+              {nivelAcesso >= 2 && (
+                <button className="btn btn-primary" style={{ padding: '8px 16px', borderRadius: 8 }} onClick={handleOpenNew}>
+                  <Plus size={18} /> Nova Unidade
+                </button>
+              )}
             </div>
 
             {loading ? (
@@ -181,17 +217,26 @@ export default function HealthUnitsManager() {
                         </span>
                       </div>
                       <div style={{ color: '#6B7280', fontSize: 14 }}>{unit.endereco} - {unit.bairro}</div>
-                      <div style={{ color: '#9CA3AF', fontSize: 12, marginTop: 4 }}>
-                        {unit.lat ? <span style={{ color: '#059669' }}>📍 Com localização no mapa</span> : <span style={{ color: '#D97706' }}>⚠️ Sem latitude/longitude</span>}
+                      <div style={{ color: '#9CA3AF', fontSize: 12, marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                        {unit.lat != null && unit.lng != null ? <span style={{ color: '#059669' }}>📍 Com localização no mapa</span> : <span style={{ color: '#D97706' }}>⚠️ Sem latitude/longitude</span>}
+                        {unit.ehReferencia && <span style={{ background: '#FEF3C7', color: '#92400E', padding: '1px 6px', borderRadius: 6, fontSize: 11, fontWeight: 600 }}>Referência</span>}
+                        {unit.ehFallback && <span style={{ background: '#E0E7FF', color: '#3730A3', padding: '1px 6px', borderRadius: 6, fontSize: 11, fontWeight: 600 }}>Sentinela/Fallback</span>}
+                        {Array.isArray(unit.capacidades) && unit.capacidades.length > 0 && (
+                          <span style={{ color: '#4B5563', fontSize: 11 }}>• {unit.capacidades.length} capacidade(s)</span>
+                        )}
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>
-                      <button onClick={() => handleOpenEdit(unit)} style={{ padding: 8, background: '#F3F4F6', border: 'none', borderRadius: 8, cursor: 'pointer', color: '#4B5563' }}>
-                        <Edit2 size={16} />
-                      </button>
-                      <button onClick={() => handleDelete(unit.id)} style={{ padding: 8, background: '#FEF2F2', border: 'none', borderRadius: 8, cursor: 'pointer', color: '#DC2626' }}>
-                        <Trash2 size={16} />
-                      </button>
+                      {nivelAcesso >= 2 && (
+                        <button onClick={() => handleOpenEdit(unit)} style={{ padding: 8, background: '#F3F4F6', border: 'none', borderRadius: 8, cursor: 'pointer', color: '#4B5563' }}>
+                          <Edit2 size={16} />
+                        </button>
+                      )}
+                      {nivelAcesso >= 3 && (
+                        <button onClick={() => handleDelete(unit.id)} style={{ padding: 8, background: '#FEF2F2', border: 'none', borderRadius: 8, cursor: 'pointer', color: '#DC2626' }}>
+                          <Trash2 size={16} />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -243,6 +288,40 @@ export default function HealthUnitsManager() {
               <div>
                 <label style={{ display: 'block', fontSize: 14, fontWeight: 500, marginBottom: 4 }}>Horário de Funcionamento</label>
                 <input type="text" value={formData.horario} onChange={e => setFormData({...formData, horario: e.target.value})} style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid #D1D5DB' }} />
+              </div>
+
+              <div style={{ padding: 14, background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: 8 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10, color: '#111827' }}>Capacidades Assistenciais (Roteamento Clínico v2)</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8, marginBottom: 12 }}>
+                  {HEALTH_UNIT_CAPABILITIES.map(cap => (
+                    <label key={cap.code} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer', color: '#374151' }}>
+                      <input
+                        type="checkbox"
+                        checked={formData.capacidades.includes(cap.code)}
+                        onChange={() => toggleCap(cap.code)}
+                      />
+                      <span>{cap.label}</span>
+                    </label>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', gap: 20, paddingTop: 8, borderTop: '1px solid #E5E7EB' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer', fontWeight: 500 }}>
+                    <input
+                      type="checkbox"
+                      checked={formData.ehReferencia}
+                      onChange={e => setFormData({ ...formData, ehReferencia: e.target.checked })}
+                    />
+                    <span>Unidade de Referência</span>
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer', fontWeight: 500 }}>
+                    <input
+                      type="checkbox"
+                      checked={formData.ehFallback}
+                      onChange={e => setFormData({ ...formData, ehFallback: e.target.checked })}
+                    />
+                    <span>Unidade Sentinela / Fallback Municipal</span>
+                  </label>
+                </div>
               </div>
 
               <div style={{ padding: 16, background: '#F3F4F6', borderRadius: 8, marginTop: 8 }}>

@@ -5,6 +5,7 @@ export interface Layer3Result {
   scoreOrdinal: number;
   priority: TriagePriority;
   ordinalsMap: Record<string, number>;
+  ruleErrors: string[];
 }
 
 /**
@@ -22,6 +23,7 @@ export function evaluateLayer3(
   let countValor1 = 0;
   let countValor2 = 0;
   const ordinalsMap: Record<string, number> = {};
+  const ruleErrors: string[] = [];
 
   const ctx = {
     responses: input.responses,
@@ -41,7 +43,10 @@ export function evaluateLayer3(
       } else {
         ordinalsMap[item.campo] = 0;
       }
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+      console.error(`[Layer 3 Error] Falha ao avaliar ordinal ${item.campo}:`, msg);
+      ruleErrors.push(`camada3:${item.campo}`);
       ordinalsMap[item.campo] = 0;
     }
   }
@@ -57,7 +62,7 @@ export function evaluateLayer3(
   // Verifica Nível 1
   const n1Config = limiares.NIVEL_1;
   const reqItens1Min = n1Config?.itensValor1 ?? 1;
-  const n1Atingido = countValor1 >= reqItens1Min || countValor2 >= 1 || totalScore >= 1;
+  const n1Atingido = countValor1 >= reqItens1Min || countValor2 >= 1;
 
   if (n2Atingido) {
     priority = 'NIVEL_2';
@@ -69,5 +74,6 @@ export function evaluateLayer3(
     scoreOrdinal: totalScore,
     priority,
     ordinalsMap,
+    ruleErrors,
   };
 }

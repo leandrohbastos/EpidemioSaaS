@@ -30,11 +30,15 @@ export const TERMOS_PROIBIDOS = [
   'contagioso',
 ];
 
+function normalizeForLint(text: string): string {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 export function lintForbiddenTerms(text: string): { valid: boolean; foundTerm?: string } {
   if (!text) return { valid: true };
-  const lower = text.toLowerCase();
+  const norm = normalizeForLint(text);
   for (const term of TERMOS_PROIBIDOS) {
-    if (lower.includes(term.toLowerCase())) {
+    if (norm.includes(normalizeForLint(term))) {
       return { valid: false, foundTerm: term };
     }
   }
@@ -87,13 +91,20 @@ export function validateRuleCatalog(catalog: any): RuleCatalog {
       throw new Error(`Regra de Camada 1 deve exigir prioridadeMinima = NIVEL_3: ${rule.id}`);
     }
 
-    // Valida sintaxe da condição contra o parser AST
+    // Valida sintaxe da condição contra o parser AST (rejeita qualquer erro de sintaxe ou sanitização)
     try {
       evaluateCondition(rule.condicao, { responses: {}, profile: 'SUSPEITO', faixaEtaria: null, ordinals: {} });
     } catch (e: any) {
-      if (e instanceof RuleEngineError && e.code === 'EXPR_NAO_SANITIZADA') {
-        throw new Error(`Condição sintaticamente inválida ou não autorizada na regra ${rule.id}: ${e.message}`);
-      }
+      const msg = e instanceof RuleEngineError ? e.message : (e?.message || 'Erro de sintaxe');
+      throw new Error(`Condição sintaticamente inválida ou não autorizada na regra ${rule.id}: ${msg}`);
+    }
+
+    // Valida sintaxe da condição na Camada 2
+    try {
+      evaluateCondition(rule.condicao, { responses: {}, profile: 'SUSPEITO', faixaEtaria: null, ordinals: {} });
+    } catch (e: any) {
+      const msg = e instanceof RuleEngineError ? e.message : (e?.message || 'Erro de sintaxe');
+      throw new Error(`Condição inválida na regra ${rule.id} (Camada 2): ${msg}`);
     }
 
     // Valida necessidades
@@ -129,6 +140,14 @@ export function validateRuleCatalog(catalog: any): RuleCatalog {
       throw new Error(`prioridadeMinima inválida na regra ${rule.id}: ${rule.prioridadeMinima}`);
     }
 
+    // Valida sintaxe da condição na Camada 2
+    try {
+      evaluateCondition(rule.condicao, { responses: {}, profile: 'SUSPEITO', faixaEtaria: null, ordinals: {} });
+    } catch (e: any) {
+      const msg = e instanceof RuleEngineError ? e.message : (e?.message || 'Erro de sintaxe');
+      throw new Error(`Condição inválida na regra ${rule.id} (Camada 2): ${msg}`);
+    }
+
     // Valida necessidades
     for (const need of rule.necessidades) {
       if (!validNeeds.includes(need as any)) {
@@ -155,7 +174,19 @@ export function validateRuleCatalog(catalog: any): RuleCatalog {
     }
   }
 
-  // 6. Falha Segura
+  // 6. Validação Camada 3 (se presente)
+  if (catalog.camada3 && Array.isArray(catalog.camada3.ordinais)) {
+    for (const item of catalog.camada3.ordinais) {
+      try {
+        evaluateCondition(item.quando, { responses: {}, profile: 'SUSPEITO', faixaEtaria: null, ordinals: {} });
+      } catch (e: any) {
+        const msg = e instanceof RuleEngineError ? e.message : (e?.message || 'Erro de sintaxe');
+        throw new Error(`Condição inválida no ordinal ${item.campo} (Camada 3): ${msg}`);
+      }
+    }
+  }
+
+  // 7. Falha Segura
   if (!catalog.falhaSegura || !Array.isArray(catalog.falhaSegura.camposCriticos)) {
     throw new Error('Configuração de falha segura ausente no catálogo');
   }
@@ -172,7 +203,8 @@ export function getWorkspaceRuleCatalog(
 ): RuleCatalog {
   const customCatalog = workspaceConfig?.catalogoRegras;
   const version = customCatalog?.versao || CATALOGO_HANSENIASE_V2.versao;
-  const cacheKey = `${workspaceId || 'default'}:${version}`;
+  const fingerprint = customCatalog ? JSON.stringify(customCatalog).length : 0;
+  const cacheKey = `${workspaceId || 'default'}:${version}:${fingerprint}`;
 
   const cached = catalogCache.get(cacheKey);
   const now = Date.now();

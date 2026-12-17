@@ -4,6 +4,15 @@ import { getAuthToken, verifyToken } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
+const COMPLETED_STATUSES = ['finalizado', 'contactado', 'compareceu', 'encerrado'];
+
+function getStartOfDayBrt(): Date {
+  // Calcula 00:00:00 no fuso America/Sao_Paulo (UTC-3)
+  const now = new Date();
+  const brtStr = now.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  return new Date(`${brtStr}T00:00:00.000-03:00`);
+}
+
 // GET — Estatísticas globais para o dashboard do super admin
 export async function GET(request: Request) {
   try {
@@ -17,36 +26,34 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Sem permissão.' }, { status: 403 });
     }
 
-    // Contagens globais
+    const startOfTodayBrt = getStartOfDayBrt();
+
+    // Contagens globais (inclui todos os desfechos concluídos)
     const [
       totalMunicipios,
       municipiosAtivos,
       totalTriagens,
       totalUsuarios,
+      triagensHoje,
+      casosPrioritarios,
     ] = await Promise.all([
       prisma.municipality.count(),
       prisma.municipality.count({ where: { ativo: true } }),
-      prisma.responseSession.count({ where: { status: 'finalizado' } }),
+      prisma.responseSession.count({ where: { status: { in: COMPLETED_STATUSES } } }),
       prisma.adminUser.count(),
+      prisma.responseSession.count({
+        where: {
+          status: { in: COMPLETED_STATUSES },
+          createdAt: { gte: startOfTodayBrt },
+        },
+      }),
+      prisma.triageResult.count({
+        where: {
+          OR: [{ prioridade: 'NIVEL_3' }, { classificacao: 'PRIORIDADE_AVALIACAO' }],
+          session: { status: { in: COMPLETED_STATUSES } },
+        },
+      }),
     ]);
-
-    // Triagens hoje
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const triagensHoje = await prisma.responseSession.count({
-      where: {
-        status: 'finalizado',
-        createdAt: { gte: today },
-      },
-    });
-
-    // Casos prioritários pendentes
-    const casosPrioritarios = await prisma.triageResult.count({
-      where: {
-        classificacao: 'PRIORIDADE_AVALIACAO',
-        session: { status: 'finalizado' },
-      },
-    });
 
     // Triagens por município (top 10)
     const triagensPorMunicipio = await prisma.municipality.findMany({
@@ -59,10 +66,14 @@ export async function GET(request: Request) {
         ativo: true,
         createdAt: true,
         _count: {
-          select: { sessions: true },
+          select: {
+            sessions: { where: { status: { in: COMPLETED_STATUSES } } },
+            adminUsers: true,
+          },
         },
       },
       orderBy: { nome: 'asc' },
+      take: 10,
     });
 
     // Classificações globais

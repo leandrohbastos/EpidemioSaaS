@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import { getAuthToken, verifyToken } from '@/lib/auth';
+import { VALID_CAPABILITY_CODES } from '@/lib/triage/routing';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,8 +13,8 @@ export async function PUT(request: Request, { params }: { params: { id: string }
     const payload = verifyToken(token);
     if (!payload) return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
 
-    // RBAC: Mínimo nível 2 para editar
-    if (payload.nivelAcesso && payload.nivelAcesso < 2) {
+    // RBAC fail-closed: Mínimo nível 2 para editar
+    if (payload.papel !== 'superadmin' && (payload.nivelAcesso ?? 0) < 2) {
       return NextResponse.json({ error: 'Nível de permissão insuficiente para editar unidades.' }, { status: 403 });
     }
 
@@ -34,32 +35,42 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       return NextResponse.json({ error: 'Acesso negado para esta unidade.' }, { status: 403 });
     }
 
-    const { nome, tipo, endereco, bairro, lat, lng, horario, telefone } = body;
+    const { nome, tipo, endereco, bairro, lat, lng, horario, telefone, capacidades, ehReferencia, ehFallback } = body;
 
-    const parsedLat = lat !== undefined ? (lat ? parseFloat(lat) : null) : undefined;
-    const parsedLng = lng !== undefined ? (lng ? parseFloat(lng) : null) : undefined;
+    const parsedLat = lat !== undefined ? (lat !== null && lat !== '' ? parseFloat(lat) : null) : undefined;
+    const parsedLng = lng !== undefined ? (lng !== null && lng !== '' ? parseFloat(lng) : null) : undefined;
+    const cleanCapacidades = Array.isArray(capacidades)
+      ? capacidades.filter((c: unknown): c is string => typeof c === 'string' && VALID_CAPABILITY_CODES.has(c))
+      : undefined;
 
-    const unit = await prisma.healthUnit.update({
-      where: { id },
-      data: {
-        nome: nome ? String(nome).trim().substring(0, 150) : undefined,
-        tipo: tipo ? String(tipo).trim().substring(0, 50) : undefined,
-        endereco: endereco ? String(endereco).trim().substring(0, 200) : undefined,
-        bairro: bairro ? String(bairro).trim().substring(0, 100) : undefined,
-        lat: parsedLat !== undefined ? (!isNaN(parsedLat as number) ? parsedLat : null) : undefined,
-        lng: parsedLng !== undefined ? (!isNaN(parsedLng as number) ? parsedLng : null) : undefined,
-        horario: horario ? String(horario).trim().substring(0, 100) : undefined,
-        telefone: telefone !== undefined ? (telefone ? String(telefone).trim().substring(0, 30) : null) : undefined,
-      },
-    });
+    const unit = await prisma.$transaction(async (tx) => {
+      const updated = await tx.healthUnit.update({
+        where: { id },
+        data: {
+          nome: nome ? String(nome).trim().substring(0, 150) : undefined,
+          tipo: tipo ? String(tipo).trim().substring(0, 50) : undefined,
+          endereco: endereco ? String(endereco).trim().substring(0, 200) : undefined,
+          bairro: bairro ? String(bairro).trim().substring(0, 100) : undefined,
+          lat: parsedLat !== undefined ? (!isNaN(parsedLat as number) ? parsedLat : null) : undefined,
+          lng: parsedLng !== undefined ? (!isNaN(parsedLng as number) ? parsedLng : null) : undefined,
+          horario: horario ? String(horario).trim().substring(0, 100) : undefined,
+          telefone: telefone !== undefined ? (telefone ? String(telefone).trim().substring(0, 30) : null) : undefined,
+          capacidades: cleanCapacidades,
+          ehReferencia: ehReferencia !== undefined ? Boolean(ehReferencia) : undefined,
+          ehFallback: ehFallback !== undefined ? Boolean(ehFallback) : undefined,
+        },
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        adminUserId: payload.userId,
-        acao: `Atualizou unidade de saúde: ${unit.nome}`,
-        tabela: 'health_units',
-        registroId: unit.id,
-      },
+      await tx.auditLog.create({
+        data: {
+          adminUserId: payload.userId,
+          acao: `Atualizou unidade de saúde: ${updated.nome}`,
+          tabela: 'health_units',
+          registroId: updated.id,
+        },
+      });
+
+      return updated;
     });
 
     return NextResponse.json(unit);
@@ -77,8 +88,8 @@ export async function DELETE(request: Request, { params }: { params: { id: strin
     const payload = verifyToken(token);
     if (!payload) return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
 
-    // RBAC: Apenas nível 3 (total) pode deletar unidades
-    if (payload.nivelAcesso && payload.nivelAcesso < 3) {
+    // RBAC fail-closed: Apenas nível 3 (total) pode deletar unidades
+    if (payload.papel !== 'superadmin' && (payload.nivelAcesso ?? 0) < 3) {
       return NextResponse.json({ error: 'Apenas nível Total pode excluir unidades de saúde.' }, { status: 403 });
     }
 

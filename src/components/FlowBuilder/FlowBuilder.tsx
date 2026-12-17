@@ -39,6 +39,8 @@ import PropertiesSidebar from './PropertiesSidebar';
 import FieldManagerModal from './FieldManagerModal';
 
 import { defaultFormConfig } from '@/lib/defaultFormConfig';
+import { evaluateCondition } from '@/lib/ruleEngine';
+import { lintForbiddenTerms } from '@/lib/triage/catalog';
 
 interface Screen {
   id: string;
@@ -144,7 +146,8 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
 
     setNodes(initialNodes);
     setEdges(initialEdges);
-  }, [config, fieldsDict, primaryColor, setNodes, setEdges]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config, primaryColor, setNodes, setEdges]);
 
   // Conexão manual via arrasto de linhas
   const onConnect = useCallback(
@@ -203,6 +206,16 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     const newId = `SCREEN_${Date.now().toString().slice(-6)}`;
     const position = sourceNode ? { x: sourceNode.position.x, y: sourceNode.position.y + 240 } : { x: 300, y: 300 };
 
+    const newField = {
+      id: `CAMPO_${Date.now().toString().slice(-4)}`,
+      text: 'Nova pergunta do questionário?',
+      type: 'single_choice',
+      options: [
+        { value: 'sim', label: 'Sim', weight: 1 },
+        { value: 'nao', label: 'Não', weight: 0 }
+      ]
+    };
+
     const newNode: Node = {
       id: newId,
       type: 'screenNode',
@@ -210,21 +223,12 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
       data: {
         title: 'Nova Pergunta / Etapa',
         type: 'question',
-        fields: [
-          {
-            id: `CAMPO_${Date.now().toString().slice(-4)}`,
-            text: 'Nova pergunta do questionário?',
-            type: 'single_choice',
-            options: [
-              { value: 'sim', label: 'Sim', weight: 1 },
-              { value: 'nao', label: 'Não', weight: 0 }
-            ]
-          }
-        ],
+        fields: [newField],
         primaryColor
       }
     };
 
+    setFieldsDict(prev => (prev.some(f => f.id === newField.id) ? prev : [...prev, newField]));
     setNodes(nds => [...nds, newNode]);
     setEdges(eds => [
       ...eds.filter(e => e.source !== sourceNodeId),
@@ -269,6 +273,15 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     if (typeof window !== 'undefined') {
       position = screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
     }
+    const newField = {
+      id: `CAMPO_${Date.now().toString().slice(-4)}`,
+      text: 'Qual a sua resposta?',
+      type: 'single_choice',
+      options: [
+        { value: 'opcao_a', label: 'Opção A', weight: 1 },
+        { value: 'opcao_b', label: 'Opção B', weight: 0 }
+      ]
+    };
     const newNode: Node = {
       id: `SCREEN_${Date.now().toString().slice(-6)}`,
       type: 'screenNode',
@@ -276,20 +289,11 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
       data: { 
         title: 'Nova Tela de Perguntas', 
         type: 'question', 
-        fields: [
-          {
-            id: `CAMPO_${Date.now().toString().slice(-4)}`,
-            text: 'Qual a sua resposta?',
-            type: 'single_choice',
-            options: [
-              { value: 'opcao_a', label: 'Opção A', weight: 1 },
-              { value: 'opcao_b', label: 'Opção B', weight: 0 }
-            ]
-          }
-        ], 
+        fields: [newField], 
         primaryColor 
       }
     };
+    setFieldsDict(prev => (prev.some(f => f.id === newField.id) ? prev : [...prev, newField]));
     setNodes((nds) => [...nds, newNode]);
     setSelectedNodeId(newNode.id);
   };
@@ -431,29 +435,92 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
     });
   }, [nodes, edges, primaryColor, handleDeleteNode, handleDuplicateNode, handleAddNextNode, handleConnectNodes, handleDisconnectEdge]);
 
-  // Salvar Mapa
+  // Salvar Mapa com pré-validação de grafo (ciclos, AST e termos proibidos)
   const handleSave = () => {
+    // 1. Detecta ciclos no grafo via DFS
+    const adj = new Map<string, string[]>();
+    edges.forEach(e => {
+      const list = adj.get(e.source) || [];
+      list.push(e.target);
+      adj.set(e.source, list);
+    });
+    const state = new Map<string, number>(); // 0=unvisited, 1=visiting, 2=visited
+    const hasCycle = (nodeId: string): boolean => {
+      state.set(nodeId, 1);
+      for (const next of adj.get(nodeId) || []) {
+        const st = state.get(next) || 0;
+        if (st === 1) return true;
+        if (st === 0 && hasCycle(next)) return true;
+      }
+      state.set(nodeId, 2);
+      return false;
+    };
+    for (const n of nodes) {
+      if ((state.get(n.id) || 0) === 0 && hasCycle(n.id)) {
+        alert('O fluxo possui um ciclo (loop infinito) entre os cards. Remova a ligação circular antes de salvar.');
+        return;
+      }
+    }
+
     const newScreens: Screen[] = [];
     const newRules: any[] = [];
+    const consolidatedFieldsMap = new Map<string, any>();
+    fieldsDict.forEach(f => {
+      if (f?.id) consolidatedFieldsMap.set(f.id, f);
+    });
 
-    nodes.forEach(node => {
+    for (const node of nodes) {
       if (node.type === 'screenNode') {
+        const nodeFields = (node.data.fields as any[]) || [];
+        nodeFields.forEach(f => {
+          if (f?.id && !consolidatedFieldsMap.has(f.id)) {
+            consolidatedFieldsMap.set(f.id, f);
+          }
+        });
         newScreens.push({
           id: node.id,
           title: node.data.title as string,
           type: node.data.type as string,
-          fields: ((node.data.fields as any[]) || []).map(f => f.id)
+          fields: nodeFields.map(f => f.id)
         });
       } else if (node.type === 'ruleNode') {
+        const cond = (node.data.condition as string) || (node.data.condicao as string) || '';
+        if (cond.trim()) {
+          try {
+            evaluateCondition(cond, { responses: {}, profile: 'SUSPEITO', faixaEtaria: null, ordinals: {} });
+          } catch (err: any) {
+            alert(`Expressão inválida na regra "${node.data.name || node.id}": ${err?.message || 'Erro de sintaxe'}`);
+            return;
+          }
+        }
+        const motivoText = (node.data.motivo as string) || (node.data.alert as string) || '';
+        const lint = lintForbiddenTerms(motivoText);
+        if (!lint.valid) {
+          alert(`A regra "${node.data.name || node.id}" contém termo diagnóstico proibido ("${lint.foundTerm}"). Reescreva em linguagem de relato.`);
+          return;
+        }
+
         newRules.push({
           id: node.id,
           name: node.data.name,
           priority: node.data.priority,
-          condition: node.data.condition,
-          result: node.data.result
+          condition: cond,
+          result: node.data.result,
+          classification: node.data.classification,
+          alert: node.data.alert,
+          camada: node.data.camada,
+          prioridadeMinima: node.data.prioridadeMinima,
+          travaPrioridade: node.data.travaPrioridade,
+          motivo: node.data.motivo,
+          necessidades: node.data.necessidades,
+          evidencia: node.data.evidencia,
+          pesoNaPrioridade: node.data.pesoNaPrioridade,
         });
       }
-    });
+    }
+
+    const consolidatedFields = Array.from(consolidatedFieldsMap.values());
+    setFieldsDict(consolidatedFields);
 
     // Sanitiza nodes para persistir apenas os dados do formulário sem funções
     const sanitizedNodes = nodes.map(node => {
@@ -473,7 +540,7 @@ function FlowBuilderContent({ config, primaryColor = '#2A6E4B', onSave, saving =
 
     onSave({
       ...config,
-      fields: fieldsDict,
+      fields: consolidatedFields,
       screens: newScreens,
       rules: newRules,
       nodes: sanitizedNodes,

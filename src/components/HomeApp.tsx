@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Send } from 'lucide-react';
 import { defaultFormConfig } from '@/lib/defaultFormConfig';
+import { evaluateSafeCondition } from '@/lib/ruleEngine';
 
 // ============================================================
 // Tipos
@@ -97,6 +98,20 @@ function PrivacyIllustration() {
   );
 }
 
+function getContrastColor(hex: string): string {
+  const clean = (hex || '').replace('#', '');
+  if (clean.length !== 6) return '#FFFFFF';
+  const r = parseInt(clean.substring(0, 2), 16) / 255;
+  const g = parseInt(clean.substring(2, 4), 16) / 255;
+  const b = parseInt(clean.substring(4, 6), 16) / 255;
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum > 0.55 ? '#111827' : '#FFFFFF';
+}
+
+function normalizeAccents(str: string): string {
+  return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 export interface HomeProps {
   forceMode?: 'triagem' | 'aprender' | 'quiz';
   initialScreen?: ScreenId;
@@ -116,8 +131,15 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
     initialScreen || (forceMode === 'triagem' ? 'PRIVACY' : (forceMode === 'quiz' ? 'HUB_QUIZ' : (forceMode === 'aprender' ? 'HUB' : 'WELCOME')))
   );
   const [screenHistory, setScreenHistory] = useState<ScreenId[]>([]);
+  const [pendingSubflows, setPendingSubflows] = useState<ScreenId[]>([]);
   const [isInactive, setIsInactive] = useState(false);
   const [inactiveMessage, setInactiveMessage] = useState('');
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [qrSourceId, setQrSourceId] = useState<string | null>(null);
+  const isSubmittingRef = useRef(false);
+  const gpsCancelledRef = useRef(false);
+  const chatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Respostas
   const [responses, setResponses] = useState<Record<string, any>>({});
@@ -138,7 +160,7 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
     motorVersao?: string;
     score?: number;
     scoreOrdinal?: number;
-    prioridade?: 'NIVEL_3' | 'NIVEL_2' | 'NIVEL_1' | 'EDUCATIVO';
+    prioridade?: 'NIVEL_3' | 'NIVEL_2' | 'NIVEL_1' | 'NIVEL_0' | 'EDUCATIVO';
     classificacao: string;
     motivo?: string;
     prazoDias?: number;
@@ -193,6 +215,24 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
         try {
           const searchParams = new URLSearchParams(window.location.search);
           const fluxoParam = (searchParams.get('f') || searchParams.get('modo') || '').toLowerCase();
+          const qrParam = searchParams.get('qr') || searchParams.get('src') || searchParams.get('qrSourceId');
+          if (qrParam && qrParam.trim()) {
+            setQrSourceId(qrParam.trim().substring(0, 64));
+          }
+
+          // Restaura rascunho de respostas em 3G se existir
+          const draftKey = `epidemio_draft_${pathParts[0] || 'arari'}_${wsSlug || 'default'}`;
+          try {
+            const savedDraft = sessionStorage.getItem(draftKey);
+            if (savedDraft) {
+              const parsedDraft = JSON.parse(savedDraft);
+              if (parsedDraft && typeof parsedDraft === 'object' && !Array.isArray(parsedDraft)) {
+                setResponses(parsedDraft);
+              }
+            }
+          } catch (err) {
+            console.warn('Falha ao restaurar rascunho:', err);
+          }
 
           const triagemActive = wsSlug === 'triagem' || forceMode === 'triagem' || ['autoexame', 'triagem', 'exame'].includes(fluxoParam);
           const isQuizDirect = wsSlug === 'quiz' || wsSlug === 'quiz-educativo' || forceMode === 'quiz' || fluxoParam === 'quiz';
@@ -284,7 +324,26 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
       
       fetchForm();
     }
+    return () => {
+      gpsCancelledRef.current = true;
+      if (chatTimerRef.current) clearTimeout(chatTimerRef.current);
+    };
   }, []);
+
+  // Persiste rascunho local de respostas durante preenchimento (resiliência 3G)
+  useEffect(() => {
+    if (typeof window === 'undefined' || currentScreen === 'RESULT') return;
+    try {
+      const pathParts = window.location.pathname.replace(/^\//, '').split('/');
+      const wsSlug = pathParts[1] || 'default';
+      const draftKey = `epidemio_draft_${slug}_${wsSlug}`;
+      if (Object.keys(responses).length > 0) {
+        sessionStorage.setItem(draftKey, JSON.stringify(responses));
+      }
+    } catch {
+      // ignora erro de quota do storage
+    }
+  }, [responses, slug, currentScreen]);
 
   // Auto-scroll chat
   useEffect(() => {
@@ -295,12 +354,18 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
   // Navegação
   // ============================================================
   const navigateTo = (next: ScreenId) => {
+    setValidationError(null);
     setScreenHistory(prev => [...prev, currentScreen]);
     setCurrentScreen(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const navigateBack = () => {
+    setValidationError(null);
+    if (currentScreen === 'GEOLOCATION') {
+      gpsCancelledRef.current = true;
+      setGpsLoading(false);
+    }
     if (screenHistory.length === 0) return;
     const prev = screenHistory[screenHistory.length - 1];
     setScreenHistory(h => h.slice(0, -1));
@@ -308,35 +373,48 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const evalCondition = (cond: string) => {
-    if (!cond) return true;
-    try {
-      const hasVal = (fieldId: string, val: string) => {
-        const resp = responses[fieldId];
-        if (Array.isArray(resp)) return resp.includes(val);
-        return resp === val;
-      };
-      const hasAnyVal = (fieldId: string, vals: string[]) => {
-        const resp = responses[fieldId] || [];
-        return vals.some((v: string) => Array.isArray(resp) ? resp.includes(v) : resp === v);
-      };
-      const func = new Function('hasVal', 'hasAnyVal', 'return ' + cond + ';');
-      return func(hasVal, hasAnyVal);
-    } catch (e) {
-      console.error("Error evaluating displayIf:", e);
-      return true;
-    }
+  const evalCondition = (cond: string): boolean => {
+    if (!cond || !cond.trim()) return true;
+    return evaluateSafeCondition(cond, responses);
   };
 
   const navigateToNextDynamic = (fromScreen?: ScreenId) => {
     if (!formConfig) return;
     const originScreen = fromScreen || currentScreen;
+
+    // Validação de campos obrigatórios da tela atual antes de avançar
+    if (!fromScreen) {
+      const originCfg = formConfig.screens?.find((s: any) => s.id === originScreen);
+      if (originCfg?.type === 'question' && Array.isArray(originCfg.fields)) {
+        for (const fid of originCfg.fields) {
+          const fDef = formConfig.fields?.find((f: any) => f.id === fid);
+          if (fDef?.required) {
+            const val = responses[fid];
+            const isEmpty =
+              val === undefined ||
+              val === null ||
+              val === '' ||
+              (Array.isArray(val) && val.length === 0);
+            if (isEmpty) {
+              setValidationError(`Por favor, responda à pergunta "${fDef.text}" para continuar.`);
+              return;
+            }
+          }
+        }
+      }
+    }
+    setValidationError(null);
     
     if (originScreen === 'PROFILE') {
-       if (responses['PERFIL_001'] === 'aprender' || responses['PERFIL_001'] === 'curiosidade') {
-         navigateTo('HUB');
-         return;
-       }
+      setPendingSubflows([]);
+      if (responses['PERFIL_001'] === 'aprender' || responses['PERFIL_001'] === 'curiosidade') {
+        navigateTo('HUB');
+        return;
+      }
+    }
+
+    if (originScreen === 'SIGNS') {
+      setPendingSubflows([]);
     }
 
     // Compute current score
@@ -364,6 +442,7 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
     if (formConfig.nodes && formConfig.edges && formConfig.nodes.length > 0) {
       let currentNodeId = originScreen;
       let sanityCheck = 0;
+      let queuedSubflows: ScreenId[] | null = null;
       
       while (sanityCheck < 20) { // Prevents infinite loops
         sanityCheck++;
@@ -372,6 +451,12 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
         const outgoingEdges = formConfig.edges.filter((e: any) => e.source === currentNodeId);
         
         if (outgoingEdges.length === 0) {
+          if (pendingSubflows.length > 0) {
+            const [nextSub, ...rest] = pendingSubflows;
+            setPendingSubflows(rest);
+            navigateTo(nextSub);
+            return;
+          }
           // Fallbacks se não houver arestas configuradas
           if (currentNodeId === 'WELCOME') {
             navigateTo('PRIVACY');
@@ -407,7 +492,24 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
               });
             } else {
               const fieldVal = responses[currentNode.data.fieldId];
-              matchingPath = currentNode.data.paths?.find((p: any) => p.value === fieldVal || (Array.isArray(fieldVal) && fieldVal.includes(p.value)));
+              if (Array.isArray(fieldVal)) {
+                const matchingPaths = currentNode.data.paths?.filter((p: any) => fieldVal.includes(p.value)) || [];
+                const matchedTargets: ScreenId[] = [];
+                for (const mp of matchingPaths) {
+                  const edge = outgoingEdges.find((e: any) => e.sourceHandle === mp.id);
+                  if (edge && !matchedTargets.includes(edge.target as ScreenId)) {
+                    matchedTargets.push(edge.target as ScreenId);
+                  }
+                }
+                if (matchedTargets.length > 0) {
+                  matchingPath = matchingPaths[0];
+                  if (matchedTargets.length > 1) {
+                    queuedSubflows = matchedTargets.slice(1);
+                  }
+                }
+              } else {
+                matchingPath = currentNode.data.paths?.find((p: any) => p.value === fieldVal);
+              }
             }
             
             if (matchingPath) {
@@ -430,11 +532,29 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
         const targetNode = formConfig.nodes.find((n: any) => n.id === targetNodeId);
 
         if (!targetNode) {
+          if (pendingSubflows.length > 0) {
+            const [nextSub, ...rest] = pendingSubflows;
+            setPendingSubflows(rest);
+            navigateTo(nextSub);
+            return;
+          }
           submitTriage();
           return;
         }
 
         if (targetNode.type === 'screenNode') {
+          if (queuedSubflows) {
+            setPendingSubflows(queuedSubflows);
+          } else if (
+            pendingSubflows.length > 0 &&
+            (targetNodeId === 'PSYCHOSOCIAL' || targetNode.data.type === 'registration' || targetNode.data.type === 'result')
+          ) {
+            const [nextSub, ...rest] = pendingSubflows;
+            setPendingSubflows(rest);
+            navigateTo(nextSub);
+            return;
+          }
+
           // If it's a registration or result, handle specifically
           if (targetNode.data.type === 'registration') {
             navigateTo('PREVIEW');
@@ -476,6 +596,7 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
   };
 
   const handleStartTriage = () => {
+    setPendingSubflows([]);
     navigateToNextDynamic('WELCOME');
   };
 
@@ -498,43 +619,16 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
   };
 
   // ============================================================
-  // Subfluxo de sinais
-  // ============================================================
-  const getNextSubflow = (currentFlow: ScreenId): ScreenId => {
-    const sel = responses['SINAIS_001'] || [];
-    if (currentFlow === 'SIGNS' || currentFlow === 'MANCHA_FLOW') {
-      if (sel.includes('manchas') && currentFlow !== 'MANCHA_FLOW') return 'MANCHA_FLOW';
-      if (sel.includes('dormencia')) return 'DORM_FLOW';
-      if (sel.includes('formigamento_dor')) return 'NEURO_FLOW';
-      if (sel.includes('fraqueza')) return 'FRAQ_FLOW';
-      if (sel.includes('feridas')) return 'FERIDA_FLOW';
-      if (sel.includes('face')) return 'FACE_FLOW';
-    }
-    if (currentFlow === 'DORM_FLOW') {
-      if (sel.includes('formigamento_dor')) return 'NEURO_FLOW';
-      if (sel.includes('fraqueza')) return 'FRAQ_FLOW';
-      if (sel.includes('feridas')) return 'FERIDA_FLOW';
-      if (sel.includes('face')) return 'FACE_FLOW';
-    }
-    if (currentFlow === 'NEURO_FLOW') {
-      if (sel.includes('fraqueza')) return 'FRAQ_FLOW';
-      if (sel.includes('feridas')) return 'FERIDA_FLOW';
-      if (sel.includes('face')) return 'FACE_FLOW';
-    }
-    if (currentFlow === 'FRAQ_FLOW') {
-      if (sel.includes('feridas')) return 'FERIDA_FLOW';
-      if (sel.includes('face')) return 'FACE_FLOW';
-    }
-    if (currentFlow === 'FERIDA_FLOW') {
-      if (sel.includes('face')) return 'FACE_FLOW';
-    }
-    return 'CONTACT';
-  };
-
-  // ============================================================
   // Submit
   // ============================================================
   const submitTriage = async (locBairro?: string, locRef?: string, coords?: { lat: number; lng: number }) => {
+    if (!consentiu) {
+      navigateTo('CONSENT');
+      return;
+    }
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setSubmitError(null);
     setLoading(true);
     setCurrentScreen('PROCESSING');
     try {
@@ -544,10 +638,11 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
         body: JSON.stringify({
           municipalityId: formConfig?.municipality?.id || slug,
           workspaceId: formConfig?.workspaceId || null,
-          qrSourceId: 'escola_01',
+          qrSourceId,
           nome: nome || 'Paciente Anônimo',
           whatsapp: whatsapp || null,
-          aceitouLGPD: true,
+          aceitouLGPD: consentiu,
+          aceitaWhatsApp: Boolean(aceitaWhatsApp && whatsapp.trim().length > 8),
           bairro: locBairro || bairro || null,
           pontoReferencia: locRef || pontoReferencia || null,
           latitude: coords?.lat || gpsCoordinates?.lat || null,
@@ -559,31 +654,41 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
         const result = await res.json();
         setTriageResult(result);
         setCurrentScreen('RESULT');
+        try {
+          const pathParts = window.location.pathname.replace(/^\//, '').split('/');
+          const wsSlug = pathParts[1] || 'default';
+          sessionStorage.removeItem(`epidemio_draft_${slug}_${wsSlug}`);
+        } catch {
+          // ignora erro de storage
+        }
       } else {
-        alert('Erro ao enviar triagem.');
-        setCurrentScreen('WELCOME');
+        const errData = await res.json().catch(() => ({}));
+        setSubmitError(errData.error || 'Não foi possível concluir o envio. Verifique sua conexão e tente novamente.');
       }
     } catch (e) {
-      console.error(e);
-      alert('Erro de conexão com o servidor.');
-      setCurrentScreen('WELCOME');
+      console.error('Erro de conexão ao enviar triagem:', e);
+      setSubmitError('Sem conexão estável com o servidor. Suas respostas estão salvas; tente enviar novamente.');
     } finally {
+      isSubmittingRef.current = false;
       setLoading(false);
     }
   };
 
   // GPS
   const acquireGPS = () => {
+    gpsCancelledRef.current = false;
     setGpsLoading(true);
     if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          if (gpsCancelledRef.current) return;
           const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
           setGpsCoordinates(coords);
           setGpsLoading(false);
           submitTriage(undefined, undefined, coords);
         },
         (err) => {
+          if (gpsCancelledRef.current) return;
           console.warn('GPS não obtido ou negado:', err);
           setGpsLoading(false);
           navigateTo('MANUAL_LOCATION');
@@ -608,9 +713,9 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
   };
 
   // ============================================================
-  // Quiz
+  // Quiz (dinâmico do workspace quando disponível)
   // ============================================================
-  const quizQuestions = [
+  const defaultQuizQuestions = [
     {
       q: 'A hanseníase tem cura?',
       opts: [
@@ -663,6 +768,27 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
     }
   ];
 
+  type QuizQuestionItem = {
+    q: string;
+    opts: Array<{ v: string; l: string }>;
+    correct: string;
+    explain: string;
+  };
+
+  const quizQuestions: QuizQuestionItem[] = Array.isArray(formConfig?.questions) && formConfig.questions.length > 0
+    ? formConfig.questions.map((item: any): QuizQuestionItem => ({
+        q: String(item.question || item.q || ''),
+        opts: Array.isArray(item.options)
+          ? item.options.map((o: any, idx: number) => ({
+              v: String(o.id ?? o.value ?? idx),
+              l: String(o.text || o.label || o),
+            }))
+          : (Array.isArray(item.opts) ? item.opts : []),
+        correct: String(item.correctOptionId ?? item.correct ?? '0'),
+        explain: String(item.explanation || item.explain || ''),
+      }))
+    : defaultQuizQuestions;
+
   const handleQuizAnswer = (v: string) => setQuizAnswers(prev => ({ ...prev, [currentQuizQ]: v }));
 
   const nextQuizQuestion = () => {
@@ -682,9 +808,10 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
     const userText = chatInput;
     setChatMessages(prev => [...prev, { sender: 'user', text: userText }]);
     setChatInput('');
-    setTimeout(() => {
+    if (chatTimerRef.current) clearTimeout(chatTimerRef.current);
+    chatTimerRef.current = setTimeout(() => {
       let reply = 'A hanseníase tem cura! O tratamento é gratuito no SUS. Para orientações específicas, faça o autoexame na tela inicial. 🌿';
-      const c = userText.toLowerCase();
+      const c = normalizeAccents(userText);
       if (c.includes('cura') || c.includes('curar')) {
         reply = '✅ Sim! A hanseníase tem cura garantida. O tratamento (poliquimioterapia) dura de 6 a 12 meses e é 100% gratuito no SUS.';
       } else if (c.includes('mancha') || c.includes('sensibilidade')) {
@@ -712,7 +839,15 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
       case 'PROCURAR_UBS':
         return { icon: '🏥', label: 'PROCURAR UBS', title: 'Recomendamos uma avaliação na unidade de saúde.', desc: 'Os sinais relatados merecem atenção médica. Agende uma consulta na UBS.', color: 'PROCURAR_UBS' };
       case 'ATENCAO':
-        return { icon: '🔔', label: 'ATENÇÃO', title: 'Seu histórico merece atenção e acompanhamento.', desc: 'Como você teve contato com caso de hanseníase, recomendamos avaliação preventiva.', color: 'ATENCAO' };
+        return {
+          icon: '🔔',
+          label: 'ATENÇÃO',
+          title: 'Seu histórico merece atenção e acompanhamento.',
+          desc: formConfig?.patologia === 'hanseniase' || !formConfig?.patologia
+            ? 'Como você teve contato com caso de hanseníase ou relatou sinais iniciais, recomendamos avaliação preventiva na UBS.'
+            : 'Os sinais informados merecem atenção preventiva pela equipe de saúde da UBS.',
+          color: 'ATENCAO',
+        };
       case 'REABILITACAO':
         return { icon: '💪', label: 'REABILITAÇÃO / CURATIVO', title: 'Você relatou sequelas que merecem acompanhamento.', desc: 'A equipe de saúde pode ajudar com curativo, reabilitação e apoio.', color: 'REABILITACAO' };
       default:
@@ -807,29 +942,37 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
   const isFullscreen = fullscreenScreens.includes(currentScreen);
   const showBack = screenHistory.length > 0 && !['WELCOME', 'RESULT', 'SHARE'].includes(currentScreen);
 
+  const containerThemeStyle = {
+    '--primary': themeColors.primary,
+    '--secondary': themeColors.secondary,
+    '--on-primary': getContrastColor(themeColors.primary),
+  } as React.CSSProperties;
+
+  const brandLabel = formConfig?.workspaceNome || (formConfig?.patologia && formConfig.patologia !== 'hanseniase' ? municipalityName : 'DES-MANCHAR');
+
   return (
-    <div className="app-container">
+    <div className="app-container" style={containerThemeStyle}>
 
       {/* ---- Header ---- */}
       {!isFullscreen && (
         <header className="app-header">
           {showBack ? (
             <button className="back-btn" onClick={navigateBack} aria-label="Voltar para a tela anterior">
-              <span className="back-btn-arrow">←</span>
+              <span className="back-btn-arrow" aria-hidden="true">←</span>
               <span className="back-btn-label">Voltar</span>
             </button>
           ) : (
             <div className="back-btn-placeholder" />
           )}
           <div className="app-header-center">
-            <a href="#" className="app-logo">
+            <div className="app-logo">
               {formConfig?.municipality?.logoUrl ? (
                 <img src={formConfig.municipality.logoUrl} alt={municipalityName} style={{ height: 36, objectFit: 'contain' }} />
               ) : (
                 <LogoIcon size={36} />
               )}
-              <span className="app-logo-text">DES-MANCHAR</span>
-            </a>
+              <span className="app-logo-text">{brandLabel}</span>
+            </div>
           </div>
           <div className="back-btn-placeholder" />
         </header>
@@ -1023,17 +1166,19 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
 
             <div className="btn-area">
               <div className="btn-nav-row">
-                <button 
-                  type="button" 
-                  className="btn-secondary-back" 
-                  onClick={navigateBack}
-                  aria-label="Voltar para a tela anterior"
-                >
-                  ← Voltar
-                </button>
-                <button 
-                  type="button" 
-                  className="btn btn-primary btn-nav-next" 
+                {screenHistory.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-secondary-back"
+                    onClick={navigateBack}
+                    aria-label="Voltar para a tela anterior"
+                  >
+                    ← Voltar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-primary btn-nav-next"
                   onClick={() => navigateToNextDynamic('PRIVACY')}
                 >
                   Entendi, continuar →
@@ -1044,20 +1189,95 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
         )}
 
         
-        {/* ---- DYNAMIC QUESTION SCREENS ---- */}
+        {/* ---- DYNAMIC SCREENS (question + info para multi-patologia) ---- */}
         {(() => {
           if (!formConfig) return null;
           const currentScreenConfig = formConfig.screens?.find((s: any) => s.id === currentScreen);
-          if (!currentScreenConfig || currentScreenConfig.type !== 'question') return null;
+          if (!currentScreenConfig) return null;
+
+          // Renderizador genérico para telas 'info' (ex: DENGUE_START, TB_START, ORIENTATION_SCREEN)
+          if (currentScreenConfig.type === 'info') {
+            const isOrientationScreen = String(currentScreenConfig.id || '').includes('ORIENTATION');
+            return (
+              <div style={{ paddingBottom: 20 }}>
+                <h1 className="screen-title" style={{ fontSize: 28, lineHeight: 1.3, marginBottom: 12, color: '#111827' }}>
+                  {currentScreenConfig.title}
+                </h1>
+                <div style={{ background: '#F8FAFC', border: '1.5px solid #E2E8F0', borderRadius: 16, padding: '20px', fontSize: 16, color: '#334155', lineHeight: 1.6, marginBottom: 24 }}>
+                  {currentScreenConfig.description || (isOrientationScreen
+                    ? 'Suas respostas foram registradas. Agora informe sua identificação opcional e localização para indicarmos a unidade de saúde mais adequada.'
+                    : `Avaliação preventiva rápida e gratuita da Secretaria Municipal de Saúde de ${municipalityName}. Este aplicativo não substitui consulta médica.`)}
+                </div>
+                <div className="btn-area">
+                  <div className="btn-nav-row">
+                    {screenHistory.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn-secondary-back"
+                        onClick={navigateBack}
+                        aria-label="Voltar para a etapa anterior"
+                      >
+                        ← Voltar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-nav-next"
+                      onClick={() => {
+                        if (isOrientationScreen) {
+                          navigateTo('PREVIEW');
+                        } else {
+                          navigateToNextDynamic();
+                        }
+                      }}
+                    >
+                      {isOrientationScreen ? 'Continuar para Localização →' : 'Iniciar Avaliação →'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
+          if (currentScreenConfig.type !== 'question') return null;
 
           const isProfileScreen = currentScreen === 'PROFILE';
           const isCuriositySelected = responses['PERFIL_001'] === 'curiosidade' || responses['PERFIL_001'] === 'aprender';
+
+          const handleToggleOption = (fieldDef: any, optVal: string, isMulti: boolean) => {
+            setValidationError(null);
+            if (isMulti) {
+              setResponses((prev: any) => {
+                const cur: string[] = prev[fieldDef.id] || [];
+                const exclusiveValues = ['sem_alteracoes', 'nenhum'];
+                if (cur.includes(optVal)) {
+                  return { ...prev, [fieldDef.id]: cur.filter((x: string) => x !== optVal) };
+                }
+                if (exclusiveValues.includes(optVal)) {
+                  return { ...prev, [fieldDef.id]: [optVal] };
+                }
+                const filtered = cur.filter(x => !exclusiveValues.includes(x));
+                return { ...prev, [fieldDef.id]: [...filtered, optVal] };
+              });
+            } else {
+              setResponses((prev: any) => ({ ...prev, [fieldDef.id]: optVal }));
+            }
+          };
 
           return (
             <div style={{ paddingBottom: 20 }}>
               <h1 className="screen-title" style={{ fontSize: 28, lineHeight: 1.3, marginBottom: 8, color: '#111827' }}>
                 {currentScreenConfig.title}
               </h1>
+
+              {validationError && (
+                <div
+                  role="alert"
+                  style={{ background: '#FEF2F2', border: '1.5px solid #F87171', color: '#991B1B', padding: '12px 16px', borderRadius: 12, marginBottom: 16, fontSize: 15, fontWeight: 600 }}
+                >
+                  ⚠️ {validationError}
+                </div>
+              )}
 
               {currentScreenConfig.fields?.map((fieldId: string) => {
                 const fieldDef = formConfig.fields?.find((f: any) => f.id === fieldId);
@@ -1081,18 +1301,11 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
                           <div
                             key={opt.value}
                             className={`option-card ${isSelected ? 'selected' : ''}`}
-                            onClick={() => {
-                              if (isMulti) {
-                                setResponses((prev: any) => {
-                                  const cur = prev[fieldDef.id] || [];
-                                  if (cur.includes(opt.value)) {
-                                    return { ...prev, [fieldDef.id]: cur.filter((x: string) => x !== opt.value) };
-                                  } else {
-                                    return { ...prev, [fieldDef.id]: [...cur, opt.value] };
-                                  }
-                                });
-                              } else {
-                                setResponses((prev: any) => ({ ...prev, [fieldDef.id]: opt.value }));
+                            onClick={() => handleToggleOption(fieldDef, opt.value, isMulti)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleToggleOption(fieldDef, opt.value, isMulti);
                               }
                             }}
                             role="button"
@@ -1119,7 +1332,7 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
                     {/* Feedback amigável caso selecione aprender/curiosidade */}
                     {isProfileScreen && isCuriositySelected && modulosAtivos.includes('aprendizado') && !isTriagemRoute && (
                       <div style={{ marginTop: 14, padding: '16px 18px', background: '#EFF6FF', border: '2px solid #3B82F6', borderRadius: 16, display: 'flex', gap: 12, alignItems: 'center' }}>
-                        <span style={{ fontSize: 28, flexShrink: 0 }}>💡</span>
+                        <span style={{ fontSize: 28, flexShrink: 0 }} aria-hidden="true">💡</span>
                         <div>
                           <strong style={{ fontSize: 16, color: '#1E40AF', display: 'block' }}>
                             Ótima escolha!
@@ -1136,14 +1349,16 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
 
               <div className="btn-area">
                 <div className="btn-nav-row">
-                  <button 
-                    type="button" 
-                    className="btn-secondary-back" 
-                    onClick={navigateBack}
-                    aria-label="Voltar para a etapa anterior"
-                  >
-                    ← Voltar
-                  </button>
+                  {screenHistory.length > 0 && (
+                    <button 
+                      type="button" 
+                      className="btn-secondary-back" 
+                      onClick={navigateBack}
+                      aria-label="Voltar para a etapa anterior"
+                    >
+                      ← Voltar
+                    </button>
+                  )}
                   <button 
                     type="button" 
                     className="btn btn-primary btn-nav-next" 
@@ -1185,8 +1400,35 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
           <div>
             <h1 className="screen-title" style={{ fontSize: 28 }}>Tudo certo até aqui?</h1>
             <p className="screen-subtitle" style={{ fontSize: 18, color: '#374151' }}>
-              Revise suas informações antes de prosseguir para o cadastro.
+              Revise suas respostas antes de prosseguir para o cadastro.
             </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 24 }}>
+              {Object.entries(responses).length === 0 ? (
+                <div style={{ padding: 16, background: '#F9FAFB', borderRadius: 12, color: '#6B7280', fontSize: 14 }}>
+                  Nenhuma resposta registrada até o momento.
+                </div>
+              ) : (
+                Object.entries(responses).map(([fid, val]) => {
+                  const fDef = formConfig?.fields?.find((f: any) => f.id === fid);
+                  const vals = Array.isArray(val) ? val : [val];
+                  const labels = vals.map(v => {
+                    const opt = fDef?.options?.find((o: any) => o.value === v);
+                    return opt ? opt.label : String(v);
+                  });
+                  return (
+                    <div key={fid} style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 12, padding: '12px 16px' }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                        {fDef?.text || fid}
+                      </div>
+                      <div style={{ fontSize: 15, fontWeight: 700, color: '#0F172A' }}>
+                        {labels.join(', ')}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
             
             <div className="btn-area" style={{ marginTop: 40 }}>
               <div className="btn-nav-row">
@@ -1218,8 +1460,9 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
 
             <div className="options-list">
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <label style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-main)' }}>Nome (ou apelido)</label>
+                <label htmlFor="reg-nome" style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>Nome (ou apelido)</label>
                 <input 
+                  id="reg-nome"
                   type="text" 
                   value={nome} 
                   onChange={e => setNome(e.target.value)} 
@@ -1229,8 +1472,9 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 16 }}>
-                <label style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-main)' }}>WhatsApp (Opcional)</label>
+                <label htmlFor="reg-whatsapp" style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>WhatsApp (Opcional)</label>
                 <input 
+                  id="reg-whatsapp"
                   type="tel" 
                   value={whatsapp} 
                   onChange={e => setWhatsapp(e.target.value)} 
@@ -1372,20 +1616,30 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
             </p>
 
             <div className="options-list">
+              {validationError && (
+                <div
+                  role="alert"
+                  style={{ background: '#FEF2F2', border: '1.5px solid #F87171', color: '#991B1B', padding: '12px 16px', borderRadius: 12, marginBottom: 12, fontSize: 15, fontWeight: 600 }}
+                >
+                  ⚠️ {validationError}
+                </div>
+              )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <label style={{ fontSize: 16, fontWeight: 700, color: '#111827' }}>Bairro ou Povoado</label>
+                <label htmlFor="loc-bairro" style={{ fontSize: 16, fontWeight: 700, color: '#111827' }}>Bairro ou Povoado *</label>
                 <input 
+                  id="loc-bairro"
                   type="text" 
                   value={bairro} 
-                  onChange={e => setBairro(e.target.value)} 
+                  onChange={e => { setBairro(e.target.value); setValidationError(null); }} 
                   placeholder="Onde você mora?"
                   style={{ padding: '16px', borderRadius: 14, border: '2px solid #D1D5DB', fontSize: 18, color: '#111827' }}
                 />
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 18 }}>
-                <label style={{ fontSize: 16, fontWeight: 700, color: '#111827' }}>Ponto de Referência (Opcional)</label>
+                <label htmlFor="loc-ref" style={{ fontSize: 16, fontWeight: 700, color: '#111827' }}>Ponto de Referência (Opcional)</label>
                 <input 
+                  id="loc-ref"
                   type="text" 
                   value={pontoReferencia} 
                   onChange={e => setPontoReferencia(e.target.value)} 
@@ -1401,6 +1655,7 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
                   type="button" 
                   className="btn-secondary-back" 
                   onClick={navigateBack}
+                  disabled={loading}
                   aria-label="Voltar para a tela anterior"
                 >
                   ← Voltar
@@ -1408,12 +1663,72 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
                 <button 
                   type="button" 
                   className="btn btn-primary btn-nav-next" 
-                  onClick={() => submitTriage()}
+                  disabled={loading}
+                  onClick={() => {
+                    if (!bairro.trim()) {
+                      setValidationError('Informe seu bairro ou povoado para indicarmos a unidade mais próxima.');
+                      return;
+                    }
+                    submitTriage();
+                  }}
                 >
-                  Gerar minha orientação →
+                  {loading ? 'Enviando...' : 'Gerar minha orientação →'}
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* ---- T019B: Processando / Erro 3G com Retry ---- */}
+        {currentScreen === 'PROCESSING' && (
+          <div style={{ textAlign: 'center', padding: '48px 16px' }} aria-live="polite">
+            {submitError ? (
+              <div style={{ maxWidth: 440, margin: '0 auto', background: '#FEF2F2', border: '1.5px solid #FCA5A5', borderRadius: 16, padding: '28px 20px' }}>
+                <div style={{ fontSize: 42, marginBottom: 12 }} aria-hidden="true">📡</div>
+                <h1 className="screen-title" style={{ fontSize: 22, color: '#991B1B', marginBottom: 8 }}>
+                  Falha no envio
+                </h1>
+                <p style={{ fontSize: 15, color: '#7F1D1D', lineHeight: 1.5, marginBottom: 20 }}>
+                  {submitError}
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={loading}
+                    onClick={() => submitTriage()}
+                  >
+                    {loading ? 'Enviando...' : 'Tentar enviar novamente'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary-back"
+                    style={{ width: '100%' }}
+                    onClick={() => {
+                      setSubmitError(null);
+                      setCurrentScreen('MANUAL_LOCATION');
+                    }}
+                  >
+                    ← Voltar para localização
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
+                <LogoIcon size={56} />
+                <h1 className="screen-title" style={{ fontSize: 22, marginBottom: 4 }}>
+                  Preparando sua orientação...
+                </h1>
+                <p style={{ fontSize: 15, color: '#4B5563' }}>
+                  Calculando a unidade de saúde mais próxima. Aguarde um instante.
+                </p>
+                <div className="processing-dots">
+                  <div className="processing-dot" />
+                  <div className="processing-dot" />
+                  <div className="processing-dot" />
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1933,13 +2248,15 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
                 >
                   ← Temas
                 </button>
-                <button 
-                  type="button" 
-                  className="btn btn-primary btn-nav-next" 
-                  onClick={handleStartTriage}
-                >
-                  Fazer Autoexame agora →
-                </button>
+                {!isAprenderRoute && modulosAtivos.includes('triagem') && (
+                  <button 
+                    type="button" 
+                    className="btn btn-primary btn-nav-next" 
+                    onClick={handleStartTriage}
+                  >
+                    Fazer Autoexame agora →
+                  </button>
+                )}
               </div>
             </div>
           </div>

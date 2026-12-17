@@ -12,66 +12,46 @@ export async function GET(request: Request) {
     const workspaceSlug = searchParams.get('workspace');
     const moduloSolicitado = searchParams.get('modulo'); // 'triagem' | 'aprendizado' | null
 
-    // Fetch municipality
-    let municipality = await prisma.municipality.findUnique({
-      where: { slug, ativo: true },
+    // Fetch municipality (sem filtrar ativo: true para distinguir 404 de município desativado)
+    const municipality = await prisma.municipality.findUnique({
+      where: { slug },
     }).catch(() => null);
 
-    // Se o município não existir no banco (ex: banco recém-criado sem seed), auto-cria Arari
-    if (!municipality && slug === 'arari') {
-      try {
-        municipality = await prisma.municipality.create({
-          data: {
-            nome: 'Arari',
-            uf: 'MA',
-            slug: 'arari',
-            corPrincipal: '#2E7D5B',
-            corSecundaria: '#D98E6A',
-            ativo: true,
-            motorVersao: 'v2',
-            configFormulario: defaultFormConfig,
-          },
-        });
-      } catch (e) {
-        console.warn('Fallback ao criar Arari no banco:', e);
-      }
+    if (!municipality) {
+      return NextResponse.json(
+        {
+          ativo: false,
+          notFound: true,
+          error: 'Município não encontrado.',
+        },
+        {
+          status: 404,
+          headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' },
+        }
+      );
     }
 
-    if (!municipality) {
-      // Fallback gracioso para nunca deixar a tela em branco
-      return NextResponse.json({
-        appId: 'DES_MANCHAR',
-        version: '3.0_fallback',
-        municipality: {
-          id: 'arari',
-          slug: 'arari',
-          nome: 'Arari',
-          uf: 'MA',
-          logo: null,
-          logoUrl: null,
-          theme: {
-            primaryColor: '#2E7D5B',
-            secondaryColor: '#D98E6A',
+    if (!municipality.ativo) {
+      return NextResponse.json(
+        {
+          ativo: false,
+          error: 'O atendimento digital deste município está temporariamente desativado.',
+          municipality: {
+            id: municipality.id,
+            slug: municipality.slug,
+            nome: municipality.nome,
+            uf: municipality.uf,
+            theme: {
+              primaryColor: municipality.corPrincipal || '#2E7D5B',
+              secondaryColor: municipality.corSecundaria || '#D98E6A',
+            },
           },
         },
-        modulosAtivos: ['triagem', 'aprendizado'],
-        moduloPadrao: 'triagem',
-        workspaceId: null,
-        ...defaultFormConfig,
-        privacyAndConsent: {
-          mainText: 'Suas respostas serão usadas para mostrar uma orientação de saúde e ajudar o município a planejar ações, sempre com segurança. Relatórios aparecem em números agrupados, sem mostrar seu nome. Este APP não dá diagnóstico.',
-          mainAcceptLabel: 'Aceito e quero ver minha orientação',
-          optionalWhatsappLabel: 'A equipe de saúde pode falar comigo pelo WhatsApp',
-          sendBeforeConsent: false,
-        },
-        geolocation: {
-          askAfterConsent: true,
-          gpsText: 'Usamos sua localização uma única vez, só para indicar a unidade mais próxima.',
-          manualOption: true,
-          manualFields: ['bairro', 'povoado', 'ponto_referencia'],
-          hideExactCoordinatesInReports: true,
-        },
-      });
+        {
+          status: 200,
+          headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' },
+        }
+      );
     }
 
     // Verificar se o módulo solicitado está habilitado para este município
@@ -121,6 +101,9 @@ export async function GET(request: Request) {
     let configFormulario: any = null;
     let currentWorkspaceId: string | null = null;
     let workspaceNome: string | null = null;
+    let workspacePatologia: string | null = null;
+    let workspaceMotorVersao: string | null = null;
+    let workspaceTipo: string | null = null;
 
     if (workspaceSlug) {
       const cleanWsSlug = workspaceSlug.trim().toLowerCase();
@@ -148,9 +131,11 @@ export async function GET(request: Request) {
         });
       }
 
-      // Validação de módulo ativo no nível do workspace
+      // Validação de módulo ativo no nível do workspace (respeita patologia específica se houver)
       const isQuizWs = workspace.tipo === 'quiz' || cleanWsSlug.includes('quiz') || cleanWsSlug.includes('aprender');
-      const isTriagemWs = workspace.tipo === 'formulario' || cleanWsSlug === 'triagem';
+      const wsPatologia = (workspace.patologia || 'hanseniase').toLowerCase();
+      const isSpecificPatologia = wsPatologia === 'dengue' || wsPatologia === 'tuberculose';
+      const isTriagemWs = !isQuizWs && (workspace.tipo === 'formulario' || cleanWsSlug === 'triagem');
 
       if (isQuizWs && !modulosAtivos.includes('aprendizado')) {
         return NextResponse.json({
@@ -174,12 +159,13 @@ export async function GET(request: Request) {
         });
       }
 
-      if (isTriagemWs && !modulosAtivos.includes('triagem')) {
+      const requiredModule = isSpecificPatologia ? wsPatologia : 'triagem';
+      if (isTriagemWs && !modulosAtivos.includes(requiredModule) && !modulosAtivos.includes('triagem')) {
         return NextResponse.json({
           ativo: false,
           moduloInativo: true,
           workspaceNome: workspace.nome,
-          error: 'O módulo de Autoexame Clínico está desativado pelo município.',
+          error: `O módulo "${workspace.nome}" está desativado pelo município.`,
           municipality: {
             id: municipality.id,
             slug: municipality.slug,
@@ -220,41 +206,34 @@ export async function GET(request: Request) {
       configFormulario = workspace.configFormulario;
       currentWorkspaceId = workspace.id;
       workspaceNome = workspace.nome;
+      workspacePatologia = workspace.patologia;
+      workspaceMotorVersao = workspace.motorVersao;
+      workspaceTipo = workspace.tipo;
     } else {
-      if (!municipality.ativo) {
-        return NextResponse.json({
-          ativo: false,
-          error: 'O atendimento digital deste município está temporariamente desativado.',
-          municipality: {
-            id: municipality.id,
-            slug: municipality.slug,
-            nome: municipality.nome,
-            uf: municipality.uf,
-          }
-        }, {
-          status: 200,
-          headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' }
-        });
-      }
       configFormulario = municipality.configFormulario;
     }
 
     if (!configFormulario) {
       configFormulario = { ...defaultFormConfig };
     } else {
-      // Deep clone to ensure we can mutate the Prisma JSON object
       try {
         configFormulario = JSON.parse(JSON.stringify(configFormulario));
-      } catch (e) {}
-      
-      if (!configFormulario.screens || configFormulario.screens.length === 0) {
-        configFormulario.screens = defaultFormConfig.screens;
+      } catch (e) {
+        console.error('[Form API] Falha ao clonar configFormulario:', e);
       }
-      if (!configFormulario.fields || configFormulario.fields.length === 0) {
-        configFormulario.fields = defaultFormConfig.fields;
-      }
-      if (!configFormulario.rules || configFormulario.rules.length === 0) {
-        configFormulario.rules = defaultFormConfig.rules;
+
+      // Não injeta telas/campos de Hanseníase quando o workspace é um Quiz educativo
+      const isQuizConfig = workspaceTipo === 'quiz' || Array.isArray(configFormulario.questions);
+      if (!isQuizConfig) {
+        if (!configFormulario.screens || configFormulario.screens.length === 0) {
+          configFormulario.screens = defaultFormConfig.screens;
+        }
+        if (!configFormulario.fields || configFormulario.fields.length === 0) {
+          configFormulario.fields = defaultFormConfig.fields;
+        }
+        if (!configFormulario.rules || configFormulario.rules.length === 0) {
+          configFormulario.rules = defaultFormConfig.rules;
+        }
       }
     }
 
@@ -264,6 +243,7 @@ export async function GET(request: Request) {
       version: '3.0_dynamic',
       ativo: true,
       workspaceNome,
+      workspaceTipo,
       modulosAtivos,
       moduloPadrao,
       municipality: {
@@ -279,9 +259,9 @@ export async function GET(request: Request) {
         },
       },
       workspaceId: currentWorkspaceId,
-      motorVersao: (workspaceSlug ? (configFormulario?.motorVersao || municipality.motorVersao) : municipality.motorVersao) || 'v1',
-      patologia: configFormulario?.patologia || 'hanseniase',
       ...configFormulario,
+      motorVersao: (workspaceSlug ? (workspaceMotorVersao || municipality.motorVersao) : municipality.motorVersao) || 'v1',
+      patologia: workspacePatologia || configFormulario?.patologia || 'hanseniase',
       privacyAndConsent: {
         mainText: 'Suas respostas serão usadas para identificar necessidades de cuidado, apresentar uma orientação de saúde preventiva e ajudar o município a planejar ações, sempre com segurança e sigilo. Relatórios aparecem em números agrupados, sem mostrar seu nome. Este aplicativo não dá diagnóstico.',
         mainAcceptLabel: 'Aceito e quero ver minha orientação',

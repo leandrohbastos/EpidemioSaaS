@@ -2,68 +2,49 @@
 set -e
 
 # ============================================================
-# EpidemioSaaS - Entrypoint com PostgreSQL Embutido Automático
+# EpidemioSaaS - Entrypoint Seguro de Produção (Fail-Fast)
 # ============================================================
 
-# Se DATABASE_URL não foi informada ou aponta para localhost / 127.0.0.1,
-# inicializa e roda o PostgreSQL interno (epidemiosaas-db)
-if [ -z "$DATABASE_URL" ] || echo "$DATABASE_URL" | grep -qE "localhost|127\.0\.0\.1"; then
-  echo "🐘 [Database] Inicializando PostgreSQL embutido (epidemiosaas-db)..."
-
-  mkdir -p /var/lib/postgresql/data /run/postgresql
-  chown -R postgres:postgres /var/lib/postgresql /run/postgresql
-  chmod 0700 /var/lib/postgresql/data
-  chmod 0775 /run/postgresql
-
-  # Se os dados ainda não foram inicializados
-  if [ ! -f /var/lib/postgresql/data/PG_VERSION ]; then
-    echo "⚙️ [Database] Inicializando cluster do PostgreSQL..."
-    su-exec postgres initdb -D /var/lib/postgresql/data -U postgres --auth=trust > /dev/null
-  fi
-
-  # Inicia o serviço do PostgreSQL
-  echo "🚀 [Database] Subindo serviço PostgreSQL interno..."
-  su-exec postgres pg_ctl -D /var/lib/postgresql/data -o "-c listen_addresses='127.0.0.1'" -w start
-
-  # Garante que o banco de dados 'epidemiosaas' existe
-  su-exec postgres psql -U postgres -tc "SELECT 1 FROM pg_database WHERE datname = 'epidemiosaas'" | grep -q 1 || \
-    su-exec postgres createdb -U postgres epidemiosaas
-
-  export DATABASE_URL="postgresql://postgres@127.0.0.1:5432/epidemiosaas?schema=public"
-  echo "✅ [Database] PostgreSQL embutido pronto e rodando em 127.0.0.1:5432!"
-else
-  echo "🌐 [Database] Utilizando DATABASE_URL externa: $DATABASE_URL"
+if [ -z "$DATABASE_URL" ]; then
+  echo "❌ [Database Fatal] Variável DATABASE_URL não configurada."
+  exit 1
 fi
 
-# Sincroniza schema das tabelas com o Prisma
-echo "🔄 [Prisma] Sincronizando schema do banco..."
-npx prisma db push --accept-data-loss || echo "⚠️ [Prisma] Aviso ao executar prisma db push"
+echo "🌐 [Database] Conectando ao PostgreSQL externo configurado."
 
-# Executa seed inicial caso o banco de dados esteja vazio
+# Sincroniza schema das tabelas com o Prisma sem --accept-data-loss
+if [ -d "prisma/migrations" ] && [ "$(ls -A prisma/migrations 2>/dev/null)" ]; then
+  echo "🔄 [Prisma] Aplicando migrations versionadas (prisma migrate deploy)..."
+  npx prisma migrate deploy
+else
+  echo "🔄 [Prisma] Sincronizando schema inicial (prisma db push --skip-generate)..."
+  npx prisma db push --skip-generate
+fi
+
+# Executa seed inicial caso o banco de dados esteja vazio (fail-fast)
 if [ -f prisma/seed.js ]; then
-  echo "🌱 [Seed] Verificando integridade das credenciais e municípios..."
+  echo "🌱 [Seed] Verificando estado inicial de administradores e municípios..."
   node -e "
   const { PrismaClient } = require('@prisma/client');
+  const { execSync } = require('child_process');
   const prisma = new PrismaClient();
   Promise.all([
-    prisma.adminUser.count().catch(() => 0),
-    prisma.municipality.count().catch(() => 0)
+    prisma.adminUser.count(),
+    prisma.municipality.count()
   ]).then(([adminCount, muniCount]) => {
     const forceSeed = process.env.FORCE_SEED === 'true';
     if (adminCount === 0 || muniCount === 0 || forceSeed) {
-      console.log('🌱 [Seed] Administradores (' + adminCount + ') ou municípios (' + muniCount + ') ausentes. Executando seed...');
-      const { execSync } = require('child_process');
-      try {
-        execSync('node prisma/seed.js', { stdio: 'inherit' });
-        console.log('✅ [Seed] Dados e credenciais sincronizados com sucesso!');
-      } catch (err) {
-        console.warn('⚠️ [Seed] Falha ao rodar seed:', err.message);
-      }
+      console.log('🌱 [Seed] Executando seed inicial (admins=' + adminCount + ', municipios=' + muniCount + ')...');
+      execSync('node prisma/seed.js', { stdio: 'inherit' });
+      console.log('✅ [Seed] Dados iniciais sincronizados com sucesso!');
     } else {
       console.log('ℹ️ [Seed] Banco operacional com ' + muniCount + ' município(s) e ' + adminCount + ' administrador(es).');
     }
-  }).catch(e => console.warn('⚠️ [Seed] Aviso ao verificar banco:', e.message)).finally(() => prisma.\$disconnect());
-  " || true
+  }).catch((err) => {
+    console.error('❌ [Seed Fatal] Falha ao verificar/executar seed:', err.message);
+    process.exit(1);
+  }).finally(() => prisma.\$disconnect());
+  "
 fi
 
 # Inicia o Next.js

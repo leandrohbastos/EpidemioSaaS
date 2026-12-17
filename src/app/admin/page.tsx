@@ -169,14 +169,20 @@ export default function AdminPage() {
   ];
 
   useEffect(() => {
-    const t = localStorage.getItem('admin_token');
-    const u = localStorage.getItem('admin_user');
-    if (t && u) {
-      const parsed = JSON.parse(u);
-      if (parsed.papel === 'superadmin') {
-        setToken(t);
-        setUser(parsed);
+    try {
+      const t = localStorage.getItem('admin_token');
+      const u = localStorage.getItem('admin_user');
+      if (t && u) {
+        const parsed = JSON.parse(u);
+        if (parsed?.papel === 'superadmin') {
+          setToken(t);
+          setUser(parsed);
+        }
       }
+    } catch (err) {
+      console.error('Erro ao restaurar sessão admin:', err);
+      localStorage.removeItem('admin_token');
+      localStorage.removeItem('admin_user');
     }
   }, []);
 
@@ -202,11 +208,18 @@ export default function AdminPage() {
         ]);
         if (mRes.ok) setMunicipalities(await mRes.json());
         if (uRes.ok) setUsuarios(await uRes.json());
+      } else if (activeView === 'relatorios') {
+        if (municipalities.length === 0) {
+          const mRes = await fetch('/api/admin/municipios', { headers });
+          if (mRes.ok) setMunicipalities(await mRes.json());
+        }
       } else if (activeView === 'leads') {
-        const res = await fetch('/api/contato');
+        const res = await fetch('/api/contato', { headers });
         if (res.ok) {
           const data = await res.json();
           setLeads(data.leads || []);
+        } else if (res.status === 401) {
+          handleLogout();
         }
       }
     } catch (e) { console.error(e); }
@@ -241,6 +254,7 @@ export default function AdminPage() {
   };
 
   const handleLogout = () => {
+    fetch('/api/auth/logout', { method: 'POST' }).catch(() => null);
     localStorage.removeItem('admin_token');
     localStorage.removeItem('admin_user');
     setToken(null);
@@ -664,9 +678,10 @@ export default function AdminPage() {
                         {/* === NOVA COLUNA: Módulos com Toggles e Links === */}
                         <td>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            {MODULOS_DISPONIVEIS.slice(0, 2).map(mod => {
+                            {MODULOS_DISPONIVEIS.map(mod => {
                               const isActive = muniModulos.includes(mod.key);
                               const linkUrl = `${baseUrl}/${m.slug}/${mod.rota}`;
+                              const shortLabel = mod.key === 'triagem' ? '🩺 Triagem' : mod.key === 'aprendizado' ? '📚 Educativo' : mod.key === 'dengue' ? '🦟 Dengue' : '🫁 Tuberculose';
                               return (
                                 <div key={mod.key} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                   <button
@@ -692,7 +707,7 @@ export default function AdminPage() {
                                     flex: 1,
                                     whiteSpace: 'nowrap',
                                   }}>
-                                    {mod.key === 'triagem' ? '🩺 Triagem' : '📚 Educativo'}
+                                    {shortLabel}
                                   </span>
                                   {isActive && (
                                     <button
@@ -1015,7 +1030,15 @@ export default function AdminPage() {
               </div>
               <div className="modal-field">
                 <label className="modal-label">Slug (URL) *</label>
-                <input className="modal-input" placeholder="sao-luis" value={muniForm.slug} onChange={e => setMuniForm({ ...muniForm, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })} />
+                <input
+                  className="modal-input"
+                  placeholder="sao-luis"
+                  value={muniForm.slug}
+                  disabled={Boolean(editingMuniId)}
+                  title={editingMuniId ? 'O slug da URL não pode ser alterado após a criação' : ''}
+                  style={editingMuniId ? { background: '#F3F4F6', cursor: 'not-allowed', color: '#6B7280' } : undefined}
+                  onChange={e => setMuniForm({ ...muniForm, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })}
+                />
               </div>
             </div>
 
@@ -1082,7 +1105,7 @@ export default function AdminPage() {
               </p>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
-                {MODULOS_DISPONIVEIS.slice(0, 2).map(mod => {
+                {MODULOS_DISPONIVEIS.map(mod => {
                   const isActive = muniForm.modulosAtivos.includes(mod.key);
                   return (
                     <div

@@ -43,69 +43,17 @@ export async function POST(request: Request) {
 
     const sanitizedEmail = email.trim().toLowerCase();
 
-    // 3. Busca do usuário administrador
-    let user = await prisma.adminUser.findUnique({
+    // 3. Busca do usuário administrador (sem bootstrap implícito ou backdoor)
+    const user = await prisma.adminUser.findUnique({
       where: { email: sanitizedEmail },
       include: { municipality: true },
     });
 
-    // Auto-recuperação/Bootstrap de primeiro acesso se a tabela estiver vazia
-    if (!user) {
-      const totalAdmins = await prisma.adminUser.count().catch(() => 0);
-      if (totalAdmins === 0) {
-        let arari = await prisma.municipality.findUnique({ where: { slug: 'arari' } }).catch(() => null);
-        if (!arari) {
-          const { defaultFormConfig } = await import('@/lib/defaultFormConfig');
-          arari = await prisma.municipality.create({
-            data: {
-              nome: 'Arari',
-              uf: 'MA',
-              slug: 'arari',
-              corPrincipal: '#2E7D5B',
-              corSecundaria: '#D98E6A',
-              ativo: true,
-              motorVersao: 'v2',
-              configFormulario: defaultFormConfig,
-            },
-          }).catch(() => null);
-        }
-
-        const superAdminPassword = process.env.INITIAL_ADMIN_PASSWORD || 'Admin@123';
-        const gestorPassword = process.env.INITIAL_GESTOR_PASSWORD || process.env.INITIAL_ADMIN_PASSWORD || 'Gestor@123';
-        const salt = await bcrypt.genSalt(12);
-        const superAdminHash = await bcrypt.hash(superAdminPassword, salt);
-        const gestorHash = await bcrypt.hash(gestorPassword, salt);
-
-        await prisma.adminUser.createMany({
-          data: [
-            {
-              nome: 'Super Administrador',
-              email: 'superadmin@epidemiosaas.com.br',
-              passwordHash: superAdminHash,
-              papel: 'superadmin',
-              nivelAcesso: 3,
-              municipalityId: null,
-            },
-            {
-              nome: 'Gestor Municipal Arari',
-              email: 'gestor@arari.ma.gov.br',
-              passwordHash: gestorHash,
-              papel: 'gestor',
-              nivelAcesso: 3,
-              municipalityId: arari ? arari.id : null,
-            },
-          ],
-        }).catch(() => null);
-
-        user = await prisma.adminUser.findUnique({
-          where: { email: sanitizedEmail },
-          include: { municipality: true },
-        });
-      }
-    }
+    // Hash dummy válido de 60 chars (custo 12) para equalizar tempo de resposta contra timing attack
+    const DUMMY_BCRYPT_HASH = '$2a$12$C6UzMDM.H6dfI/f/IKxGhu6P0.0P0.0P0.0P0.0P0.0P0.0P0.0P0';
 
     if (!user) {
-      // Mensagem genérica para não permitir enumeração de usuários
+      await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
       return NextResponse.json(
         { error: 'Credenciais inválidas.' },
         { status: 401 }
@@ -113,24 +61,7 @@ export async function POST(request: Request) {
     }
 
     // 4. Verificação de senha com bcrypt
-    let passwordMatch = await bcrypt.compare(password, user.passwordHash);
-
-    // Se a senha falhou mas corresponder à senha inicial padrão configurada, sincroniza o hash
-    if (!passwordMatch && (sanitizedEmail === 'gestor@arari.ma.gov.br' || sanitizedEmail === 'superadmin@epidemiosaas.com.br')) {
-      const expectedDefault = sanitizedEmail === 'gestor@arari.ma.gov.br'
-        ? (process.env.INITIAL_GESTOR_PASSWORD || process.env.INITIAL_ADMIN_PASSWORD || 'Gestor@123')
-        : (process.env.INITIAL_ADMIN_PASSWORD || 'Admin@123');
-
-      if (password === expectedDefault) {
-        const salt = await bcrypt.genSalt(12);
-        const newHash = await bcrypt.hash(expectedDefault, salt);
-        await prisma.adminUser.update({
-          where: { id: user.id },
-          data: { passwordHash: newHash },
-        }).catch(() => null);
-        passwordMatch = true;
-      }
-    }
+    const passwordMatch = await bcrypt.compare(password, user.passwordHash);
 
     if (!passwordMatch) {
       return NextResponse.json(
@@ -139,13 +70,14 @@ export async function POST(request: Request) {
       );
     }
 
-    // 5. Geração de token JWT seguro
+    // 5. Geração de token JWT seguro com tokenVersion para revogação
     const token = signToken({
       userId: user.id,
       email: user.email,
       papel: user.papel,
       nivelAcesso: user.nivelAcesso,
       municipalityId: user.municipalityId,
+      tokenVersion: user.tokenVersion,
     });
 
     // 6. Resposta com cookie seguro HttpOnly + JSON para retrocompatibilidade
@@ -179,10 +111,9 @@ export async function POST(request: Request) {
 
     return response;
   } catch (error) {
-    const errorMsg = error instanceof Error ? error.message : 'Erro interno ao processar autenticação.';
-    console.error('[Security Admin Login Error]:', errorMsg);
+    console.error('[Security Admin Login Error]:', error);
     return NextResponse.json(
-      { error: errorMsg },
+      { error: 'Erro interno ao processar autenticação.' },
       { status: 500 }
     );
   }

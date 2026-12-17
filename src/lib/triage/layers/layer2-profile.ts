@@ -4,6 +4,7 @@ import { evaluateCondition } from '../../ruleEngine';
 export interface Layer2Result {
   highestPriority: TriagePriority;
   hits: RuleHit[];
+  ruleErrors: string[];
 }
 
 export function evaluateLayer2(
@@ -12,6 +13,7 @@ export function evaluateLayer2(
   politicaContato?: { contatoNuncaExaminado?: 'NIVEL_1' | 'NIVEL_2' } | null
 ): Layer2Result {
   const hits: RuleHit[] = [];
+  const ruleErrors: string[] = [];
   let highestPriority: TriagePriority = 'NIVEL_0';
 
   const defaultContatoPri: TriagePriority =
@@ -48,13 +50,15 @@ export function evaluateLayer2(
         }
       }
     } catch (err) {
-      console.error(`[Layer 2 Error] Falha ao avaliar regra ${rule.id}:`, err);
-      throw err;
+      const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+      console.error(`[Layer 2 Error] Falha ao avaliar regra ${rule.id}:`, msg);
+      ruleErrors.push(`camada2:${rule.id}`);
     }
   }
 
   return {
     highestPriority,
     hits,
+    ruleErrors,
   };
 }

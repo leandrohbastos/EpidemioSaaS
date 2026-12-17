@@ -117,7 +117,7 @@ model ResponseSession {
   municipalityId  String         @map("municipality_id")
   municipality    Municipality   @relation(fields: [municipalityId], references: [id])
   workspaceId     String?        @map("workspace_id")
-  workspace       FormWorkspace? @relation(fields: [workspaceId], references: [id])
+  workspace       FormWorkspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
   qrSourceId      String?        @map("qr_source_id")
   status          String         @default("iniciado") // iniciado, preenchendo, consentido, finalizado
   ultimaTela      String         @default("T001") @map("ultima_tela")
@@ -138,6 +138,7 @@ model ResponseSession {
 
   @@index([municipalityId, status, createdAt])
   @@index([municipalityId, perfil, createdAt])
+  @@index([workspaceId])
   @@index([createdAt])
   @@map("response_sessions")
 }
@@ -150,6 +151,7 @@ model UserResponse {
   valor     String          // JSON string for selected option(s)
   createdAt DateTime        @default(now()) @map("created_at")
 
+  @@index([sessionId])
   @@map("user_responses")
 }
 
@@ -228,8 +230,10 @@ model OutboxMessage {
   proximaTentativa DateTime @default(now()) @map("proxima_tentativa")
   ultimoErro       String?  @map("ultimo_erro")
   createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
 
   @@index([status, proximaTentativa])
+  @@index([municipalityId, status])
   @@map("outbox_messages")
 }
 
@@ -241,6 +245,7 @@ model FunnelEvent {
   tela      String
   createdAt DateTime        @default(now()) @map("created_at")
 
+  @@index([sessionId])
   @@map("funnel_events")
 }
 
@@ -251,6 +256,7 @@ model AdminUser {
   passwordHash   String        @map("password_hash")
   papel          String        // superadmin, gestor, saude, ti
   nivelAcesso    Int           @default(1) @map("nivel_acesso") // 1: visualizador, 2: editor, 3: total
+  tokenVersion   Int           @default(0) @map("token_version")
   municipalityId String?       @map("municipality_id")
   municipality   Municipality? @relation(fields: [municipalityId], references: [id])
   createdAt      DateTime      @default(now()) @map("created_at")
@@ -259,13 +265,15 @@ model AdminUser {
   resetTokenExpires DateTime?  @map("reset_token_expires")
   auditLogs      AuditLog[]
 
+  @@index([municipalityId])
+  @@index([resetToken])
   @@map("admin_users")
 }
 
 model AuditLog {
-  id          String    @id @default(uuid())
-  adminUserId String    @map("admin_user_id")
-  adminUser   AdminUser @relation(fields: [adminUserId], references: [id])
+  id          String     @id @default(uuid())
+  adminUserId String?    @map("admin_user_id")
+  adminUser   AdminUser? @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
   acao        String
   tabela      String
   registroId  String    @map("registro_id")

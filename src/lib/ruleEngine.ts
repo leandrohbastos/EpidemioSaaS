@@ -25,8 +25,8 @@ export type ResolverCtx = {
 };
 
 function asArray(val: string | string[] | null | undefined): string[] {
-  if (val === null || val === undefined) return [];
-  if (Array.isArray(val)) return val;
+  if (val === null || val === undefined || val === '') return [];
+  if (Array.isArray(val)) return val.filter(v => v !== '' && v !== null && v !== undefined);
   return [val];
 }
 
@@ -54,66 +54,69 @@ function compareNum(a: number, op: string, b: number): boolean {
  */
 const RESOLVERS: Array<{ re: RegExp; fn: (m: RegExpExecArray, c: ResolverCtx) => boolean }> = [
   {
-    // hasVal("CAMPO", "VALOR")
-    re: /hasVal\(\s*"([A-Z0-9_]{1,64})"\s*,\s*"([a-z0-9_]{1,64})"\s*\)/g,
-    fn: (m, c) => asArray(c.responses[m[1]]).includes(m[2]),
+    // hasVal("CAMPO", "VALOR") ou aspas simples pareadas
+    re: /hasVal\(\s*(['"])([A-Z0-9_]{1,64})\1\s*,\s*(['"])([a-z0-9_]{1,64})\3\s*\)/g,
+    fn: (m, c) => asArray(c.responses[m[2]]).includes(m[4]),
   },
   {
     // hasAnyVal("CAMPO", ["A", "B"])
-    re: /hasAnyVal\(\s*"([A-Z0-9_]{1,64})"\s*,\s*\[((?:"[a-z0-9_]{1,64}"\s*,?\s*)+)\]\s*\)/g,
+    re: /hasAnyVal\(\s*(['"])([A-Z0-9_]{1,64})\1\s*,\s*\[((?:(["'])[a-z0-9_]{1,64}\4\s*,?\s*)+)\]\s*\)/g,
     fn: (m, c) => {
-      const vals = parseLiteralList(m[2]);
-      const got = asArray(c.responses[m[1]]);
+      const vals = parseLiteralList(m[3]);
+      const got = asArray(c.responses[m[2]]);
       return vals.some(v => got.includes(v));
     },
   },
   {
     // hasAllVal("CAMPO", ["A", "B"])
-    re: /hasAllVal\(\s*"([A-Z0-9_]{1,64})"\s*,\s*\[((?:"[a-z0-9_]{1,64}"\s*,?\s*)+)\]\s*\)/g,
+    re: /hasAllVal\(\s*(['"])([A-Z0-9_]{1,64})\1\s*,\s*\[((?:(["'])[a-z0-9_]{1,64}\4\s*,?\s*)+)\]\s*\)/g,
     fn: (m, c) => {
-      const vals = parseLiteralList(m[2]);
-      const got = asArray(c.responses[m[1]]);
+      const vals = parseLiteralList(m[3]);
+      const got = asArray(c.responses[m[2]]);
       return vals.every(v => got.includes(v));
     },
   },
   {
-    // isUnknown("CAMPO") -> null ou 'nao_sei'
-    re: /isUnknown\(\s*"([A-Z0-9_]{1,64})"\s*\)/g,
+    // isUnknown("CAMPO") -> somente se a chave foi perguntada/respondida com null ou 'nao_sei'
+    re: /isUnknown\(\s*(['"])([A-Z0-9_]{1,64})\1\s*\)/g,
     fn: (m, c) => {
-      const v = c.responses[m[1]];
-      if (v === null || v === undefined) return true;
+      const hasKey = Object.prototype.hasOwnProperty.call(c.responses, m[2]);
+      const v = c.responses[m[2]];
+      if (!hasKey || v === undefined) return false;
+      if (v === null) return true;
       return asArray(v).includes('nao_sei');
     },
   },
   {
     // isAnswered("CAMPO")
-    re: /isAnswered\(\s*"([A-Z0-9_]{1,64})"\s*\)/g,
-    fn: (m, c) => asArray(c.responses[m[1]]).length > 0,
+    re: /isAnswered\(\s*(['"])([A-Z0-9_]{1,64})\1\s*\)/g,
+    fn: (m, c) => asArray(c.responses[m[2]]).length > 0,
   },
   {
     // countVal("CAMPO", ">=", 2)
-    re: /countVal\(\s*"([A-Z0-9_]{1,64})"\s*,\s*"(>=|<=|>|<|==)"\s*,\s*(\d{1,2})\s*\)/g,
-    fn: (m, c) => compareNum(asArray(c.responses[m[1]]).length, m[2], Number(m[3])),
+    re: /countVal\(\s*(['"])([A-Z0-9_]{1,64})\1\s*,\s*(['"])(>=|<=|>|<|==)\3\s*,\s*(\d{1,2})\s*\)/g,
+    fn: (m, c) => compareNum(asArray(c.responses[m[2]]).length, m[4], Number(m[5])),
   },
   {
     // inProfile("SUSPEITO" | "CONTATO" | "PESSOA_ACOMETIDA")
-    re: /inProfile\(\s*"(SUSPEITO|CONTATO|PESSOA_ACOMETIDA)"\s*\)/g,
-    fn: (m, c) => c.profile === m[1],
+    re: /inProfile\(\s*(['"])(SUSPEITO|CONTATO|PESSOA_ACOMETIDA)\1\s*\)/g,
+    fn: (m, c) => c.profile === m[2],
   },
   {
     // inAge("menor_15" | "15_59" | "60_mais")
-    re: /inAge\(\s*"(menor_15|15_59|60_mais)"\s*\)/g,
-    fn: (m, c) => c.faixaEtaria === m[1],
+    re: /inAge\(\s*(['"])(menor_15|15_59|60_mais)\1\s*\)/g,
+    fn: (m, c) => c.faixaEtaria === m[2],
   },
   {
     // ordinalAtLeast("CAMPO", 2)
-    re: /ordinalAtLeast\(\s*"([A-Z0-9_]{1,64})"\s*,\s*([0-3])\s*\)/g,
-    fn: (m, c) => ((c.ordinals && c.ordinals[m[1]]) ?? 0) >= Number(m[2]),
+    re: /ordinalAtLeast\(\s*(['"])([A-Z0-9_]{1,64})\1\s*,\s*([0-3])\s*\)/g,
+    fn: (m, c) => ((c.ordinals && c.ordinals[m[2]]) ?? 0) >= Number(m[3]),
   },
 ];
 
 /** Alfabeto estrito permitido após substituições: apenas booleanos e operadores lógicos */
 const ALFABETO_SEGURO = /^[\s()!&|truefals]*$/;
+const ESTRUTURA_TOKENS_VALIDOS = /^(?:\s*(?:true|false|&&|\|\||!|\(|\))\s*)+$/;
 
 /**
  * Parser recursivo descendente de expressões booleanas puras
@@ -211,8 +214,8 @@ export function evaluateCondition(expr: string, ctx: ResolverCtx): boolean {
     });
   }
 
-  // ⛔ BARREIRA DE SEGURANÇA. Se sobrou qualquer caractere fora do alfabeto seguro, aborta imediatamente
-  if (!ALFABETO_SEGURO.test(s)) {
+  // ⛔ BARREIRA DE SEGURANÇA. Se sobrou qualquer caractere fora do alfabeto seguro ou token malformado, aborta imediatamente
+  if (!ALFABETO_SEGURO.test(s) || !ESTRUTURA_TOKENS_VALIDOS.test(s)) {
     throw new RuleEngineError('EXPR_NAO_SANITIZADA', `Caractere ou função não autorizada após substituição: ${expr}`);
   }
 

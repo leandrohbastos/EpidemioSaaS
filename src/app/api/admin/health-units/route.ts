@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import { getAuthToken, verifyToken } from '@/lib/auth';
+import { VALID_CAPABILITY_CODES } from '@/lib/triage/routing';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,8 +49,8 @@ export async function POST(request: Request) {
     const payload = verifyToken(token);
     if (!payload) return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
 
-    // Verificação de permissão RBAC (mínimo editor - nível 2)
-    if (payload.nivelAcesso && payload.nivelAcesso < 2) {
+    // Verificação de permissão RBAC fail-closed (mínimo editor - nível 2)
+    if (payload.papel !== 'superadmin' && (payload.nivelAcesso ?? 0) < 2) {
       return NextResponse.json({ error: 'Nível de permissão insuficiente para cadastrar unidades.' }, { status: 403 });
     }
 
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Payload inválido.' }, { status: 400 });
     }
 
-    const { nome, tipo, endereco, bairro, lat, lng, horario, telefone, municipalityId } = body;
+    const { nome, tipo, endereco, bairro, lat, lng, horario, telefone, municipalityId, capacidades, ehReferencia, ehFallback } = body;
 
     // BOLA/IDOR Protection: Gestor não pode criar unidades para outro município
     let targetMunicipalityId = payload.municipalityId;
@@ -76,28 +77,38 @@ export async function POST(request: Request) {
 
     const parsedLat = lat !== undefined && lat !== null && lat !== '' ? parseFloat(lat) : null;
     const parsedLng = lng !== undefined && lng !== null && lng !== '' ? parseFloat(lng) : null;
+    const cleanCapacidades = Array.isArray(capacidades)
+      ? capacidades.filter((c: unknown): c is string => typeof c === 'string' && VALID_CAPABILITY_CODES.has(c))
+      : [];
 
-    const unit = await prisma.healthUnit.create({
-      data: {
-        municipalityId: targetMunicipalityId,
-        nome: String(nome).trim().substring(0, 150),
-        tipo: String(tipo).trim().substring(0, 50),
-        endereco: String(endereco).trim().substring(0, 200),
-        bairro: String(bairro).trim().substring(0, 100),
-        lat: parsedLat !== null && !isNaN(parsedLat) ? parsedLat : null,
-        lng: parsedLng !== null && !isNaN(parsedLng) ? parsedLng : null,
-        horario: String(horario).trim().substring(0, 100),
-        telefone: telefone ? String(telefone).trim().substring(0, 30) : null,
-      },
-    });
+    const unit = await prisma.$transaction(async (tx) => {
+      const created = await tx.healthUnit.create({
+        data: {
+          municipalityId: targetMunicipalityId,
+          nome: String(nome).trim().substring(0, 150),
+          tipo: String(tipo).trim().substring(0, 50),
+          endereco: String(endereco).trim().substring(0, 200),
+          bairro: String(bairro).trim().substring(0, 100),
+          lat: parsedLat !== null && !isNaN(parsedLat) ? parsedLat : null,
+          lng: parsedLng !== null && !isNaN(parsedLng) ? parsedLng : null,
+          horario: String(horario).trim().substring(0, 100),
+          telefone: telefone ? String(telefone).trim().substring(0, 30) : null,
+          capacidades: cleanCapacidades,
+          ehReferencia: Boolean(ehReferencia),
+          ehFallback: Boolean(ehFallback),
+        },
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        adminUserId: payload.userId,
-        acao: `Criou unidade de saúde: ${unit.nome}`,
-        tabela: 'health_units',
-        registroId: unit.id,
-      },
+      await tx.auditLog.create({
+        data: {
+          adminUserId: payload.userId,
+          acao: `Criou unidade de saúde: ${created.nome}`,
+          tabela: 'health_units',
+          registroId: created.id,
+        },
+      });
+
+      return created;
     });
 
     return NextResponse.json(unit, { status: 201 });

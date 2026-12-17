@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import { getAuthToken, verifyToken } from '@/lib/auth';
+import { decryptFieldSafe } from '@/lib/crypto';
 
 // Força renderização dinâmica — esta rota lê headers de autenticação
 export const dynamic = 'force-dynamic';
@@ -11,6 +12,34 @@ function suppressCell(value: number): number | string {
     return '< 5';
   }
   return value;
+}
+
+// Supressão complementar anti-subtração: se exatamente 1 célula não-zero < 5, suprime a 2ª menor
+function suppressPartition(counts: Record<string, number>): Record<string, number | string> {
+  const entries = Object.entries(counts);
+  const smallOnes = entries.filter(([, v]) => v > 0 && v < 5);
+  const result: Record<string, number | string> = {};
+
+  let secondaryKey: string | null = null;
+  if (smallOnes.length === 1) {
+    const others = entries
+      .filter(([k, v]) => v >= 5 && k !== smallOnes[0][0])
+      .sort((a, b) => a[1] - b[1]);
+    if (others.length > 0) {
+      secondaryKey = others[0][0];
+    }
+  }
+
+  for (const [k, v] of entries) {
+    if (v > 0 && v < 5) {
+      result[k] = '< 5';
+    } else if (k === secondaryKey) {
+      result[k] = 'Suprimido (LGPD)';
+    } else {
+      result[k] = v;
+    }
+  }
+  return result;
 }
 
 export async function GET(request: Request) {
@@ -27,9 +56,11 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const queryMunicipalityId = searchParams.get('municipalityId');
+    const from = searchParams.get('from');
+    const to = searchParams.get('to');
 
     let municipalityId = payload.municipalityId;
-    
+
     // Superadmin bypass
     if (!municipalityId) {
       if (payload.papel !== 'superadmin') {
@@ -41,28 +72,51 @@ export async function GET(request: Request) {
     }
 
     const where: any = {
-      status: { notIn: ['iniciado', 'preenchendo'] }, // Only finished triages
+      status: { in: ['finalizado', 'contactado', 'compareceu', 'encerrado'] },
     };
-    
+
     if (municipalityId) {
       where.municipalityId = municipalityId;
     }
 
-    // Fetch finished sessions
+    if (from) {
+      const fromDate = new Date(from);
+      if (!isNaN(fromDate.getTime())) {
+        where.createdAt = { ...where.createdAt, gte: fromDate };
+      }
+    }
+    if (to) {
+      const toDate = new Date(to);
+      if (!isNaN(toDate.getTime())) {
+        toDate.setUTCHours(23, 59, 59, 999);
+        where.createdAt = { ...where.createdAt, lte: toDate };
+      }
+    }
+
+    // Fetch finished sessions (com teto anti-OOM)
     const sessions = await prisma.responseSession.findMany({
       where,
       include: {
         result: true,
         municipality: { select: { nome: true, id: true } },
       },
+      orderBy: { createdAt: 'desc' },
+      take: 10000,
     });
 
-    // 1. Group by Classification
-    const classificationCounts = {
+    // 1. Group by Classification (v1) & Priority (v2)
+    const classificationCounts: Record<string, number> = {
       INFORMATIVO: 0,
       ATENCAO: 0,
       PROCURAR_UBS: 0,
       PRIORIDADE_AVALIACAO: 0,
+    };
+
+    const priorityCountsV2: Record<string, number> = {
+      NIVEL_0: 0,
+      NIVEL_1: 0,
+      NIVEL_2: 0,
+      NIVEL_3: 0,
     };
 
     // 2. Group by QR Origin
@@ -71,15 +125,11 @@ export async function GET(request: Request) {
     // 3. Group by Neighborhood (Bairro)
     const neighborhoodCounts: Record<string, number> = {};
 
-    // 4. Contact counts
-    let totalContatos = 0;
+    // 4. Contact & Ex-paciente counts
     let contatosComSintomas = 0;
-
-    // 5. Ex-paciente counts
-    let totalExPacientes = 0;
     let exPacientesComSequelas = 0;
 
-    // 6. Alertas complementares counts
+    // 6. Alertas complementares / Necessidades counts
     const alertCounts: Record<string, number> = {
       RISCO_SINAL_CARDINAL: 0,
       DANO_MOTOR: 0,
@@ -91,28 +141,32 @@ export async function GET(request: Request) {
 
     // 7. Agrupamento por município (para relatório comparativo)
     const porMunicipio: Record<string, {
-      nome: string,
-      total: number,
-      prioridade: number,
-      informativo: number,
-      atencao: number,
-      ubs: number,
-      contatosSintomaticos: number
+      nome: string;
+      total: number;
+      prioridade: number;
+      informativo: number;
+      atencao: number;
+      ubs: number;
+      contatosSintomaticos: number;
     }> = {};
 
     sessions.forEach(session => {
-      // Classification
-      const classif = session.result?.classificacao as keyof typeof classificationCounts;
+      const classif = session.result?.classificacao;
       if (classif && classificationCounts[classif] !== undefined) {
         classificationCounts[classif]++;
+      }
+
+      const priV2 = session.result?.prioridade;
+      if (priV2 && priorityCountsV2[priV2] !== undefined) {
+        priorityCountsV2[priV2]++;
       }
 
       // QR Code Source
       const qrCode = session.qrSourceId || 'Acesso Direto';
       qrOriginCounts[qrCode] = (qrOriginCounts[qrCode] || 0) + 1;
 
-      // Neighborhood
-      const neighborhood = session.bairro || 'Não Informado';
+      // Neighborhood (descriptografado para agregação estatística anônima)
+      const neighborhood = decryptFieldSafe(session.bairro) || 'Não Informado';
       neighborhoodCounts[neighborhood] = (neighborhoodCounts[neighborhood] || 0) + 1;
 
       // Parse result alerts
@@ -120,30 +174,20 @@ export async function GET(request: Request) {
         try {
           const alertsList: string[] = JSON.parse(session.result.alertas);
           alertsList.forEach(alert => {
-            if (alertCounts[alert] !== undefined) {
-              alertCounts[alert]++;
-            } else {
-              alertCounts[alert] = (alertCounts[alert] || 0) + 1;
-            }
+            alertCounts[alert] = (alertCounts[alert] || 0) + 1;
           });
 
-          // Check for contact and symptom indicators
           if (alertsList.includes('CONTATO_SINTOMATICO')) {
-            totalContatos++;
             contatosComSintomas++;
           }
-          if (alertsList.includes('REABILITACAO_CURATIVO')) {
-            // Check if they were ex-patients in this session
-            // (responses contains EX_001 = sim)
-            // For simplicity, count reabilitacao alerts
+          if (alertsList.includes('REABILITACAO_CURATIVO') || alertsList.includes('REABILITACAO')) {
             exPacientesComSequelas++;
           }
         } catch (e) {
-          console.error(e);
+          console.error(`[Reports Parse Alertas] Sessão ${session.id}:`, e);
         }
       }
 
-      // Populate comparative data by municipality
       if (!municipalityId && session.municipality) {
         const mId = session.municipality.id;
         if (!porMunicipio[mId]) {
@@ -154,7 +198,7 @@ export async function GET(request: Request) {
             informativo: 0,
             atencao: 0,
             ubs: 0,
-            contatosSintomaticos: 0
+            contatosSintomaticos: 0,
           };
         }
         porMunicipio[mId].total++;
@@ -162,42 +206,20 @@ export async function GET(request: Request) {
         if (classif === 'INFORMATIVO') porMunicipio[mId].informativo++;
         if (classif === 'ATENCAO') porMunicipio[mId].atencao++;
         if (classif === 'PROCURAR_UBS') porMunicipio[mId].ubs++;
-        
+
         if (session.result?.alertas && session.result.alertas.includes('CONTATO_SINTOMATICO')) {
           porMunicipio[mId].contatosSintomaticos++;
         }
       }
     });
 
-    // Apply cell suppression to all aggregated values to respect LGPD
-    const suppressedClassification = {
-      INFORMATIVO: suppressCell(classificationCounts.INFORMATIVO),
-      ATENCAO: suppressCell(classificationCounts.ATENCAO),
-      PROCURAR_UBS: suppressCell(classificationCounts.PROCURAR_UBS),
-      PRIORIDADE_AVALIACAO: suppressCell(classificationCounts.PRIORIDADE_AVALIACAO),
-    };
-
-    const suppressedQrOrigins: Record<string, number | string> = {};
-    Object.keys(qrOriginCounts).forEach(k => {
-      suppressedQrOrigins[k] = suppressCell(qrOriginCounts[k]);
-    });
-
-    const suppressedNeighborhoods: Record<string, number | string> = {};
-    Object.keys(neighborhoodCounts).forEach(k => {
-      suppressedNeighborhoods[k] = suppressCell(neighborhoodCounts[k]);
-    });
-
-    const suppressedAlerts: Record<string, number | string> = {};
-    Object.keys(alertCounts).forEach(k => {
-      suppressedAlerts[k] = suppressCell(alertCounts[k]);
-    });
-
     const resultData: any = {
       totalRegistros: suppressCell(sessions.length),
-      classificacoes: suppressedClassification,
-      bairros: suppressedNeighborhoods,
-      origensQrCode: suppressedQrOrigins,
-      alertas: suppressedAlerts,
+      classificacoes: suppressPartition(classificationCounts),
+      prioridadesV2: suppressPartition(priorityCountsV2),
+      bairros: suppressPartition(neighborhoodCounts),
+      origensQrCode: suppressPartition(qrOriginCounts),
+      alertas: suppressPartition(alertCounts),
       indicadores: {
         totalContatosSintomaticos: suppressCell(contatosComSintomas),
         reabilitacaoSequelas: suppressCell(exPacientesComSequelas),
@@ -205,9 +227,7 @@ export async function GET(request: Request) {
     };
 
     if (!municipalityId) {
-      // Add comparative stats using real numbers (or suppressed if LGPD is strict globally)
-      // Usually, comparative global views are higher numbers and safe, but we suppress to be safe.
-      const comparativo = Object.values(porMunicipio).map(m => ({
+      resultData.comparativo = Object.values(porMunicipio).map(m => ({
         ...m,
         total: suppressCell(m.total),
         prioridade: suppressCell(m.prioridade),
@@ -216,7 +236,6 @@ export async function GET(request: Request) {
         ubs: suppressCell(m.ubs),
         contatosSintomaticos: suppressCell(m.contatosSintomaticos),
       }));
-      resultData.comparativo = comparativo;
     }
 
     return NextResponse.json(resultData);

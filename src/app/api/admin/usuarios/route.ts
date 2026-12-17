@@ -89,33 +89,37 @@ export async function POST(request: Request) {
     const salt = await bcrypt.genSalt(12);
     const passwordHash = await bcrypt.hash(password, salt);
 
-    const user = await prisma.adminUser.create({
-      data: {
-        nome: String(nome).trim().substring(0, 150),
-        email: sanitizedEmail,
-        passwordHash,
-        papel,
-        nivelAcesso: Math.min(3, Math.max(1, parseInt(nivelAcesso.toString()) || 1)),
-        municipalityId: papel === 'superadmin' ? null : (municipalityId || null),
-      },
-      select: {
-        id: true,
-        nome: true,
-        email: true,
-        papel: true,
-        nivelAcesso: true,
-        municipalityId: true,
-        createdAt: true,
-      },
-    });
+    const user = await prisma.$transaction(async (tx) => {
+      const created = await tx.adminUser.create({
+        data: {
+          nome: String(nome).trim().substring(0, 150),
+          email: sanitizedEmail,
+          passwordHash,
+          papel,
+          nivelAcesso: Math.min(3, Math.max(1, parseInt(nivelAcesso.toString()) || 1)),
+          municipalityId: papel === 'superadmin' ? null : (municipalityId || null),
+        },
+        select: {
+          id: true,
+          nome: true,
+          email: true,
+          papel: true,
+          nivelAcesso: true,
+          municipalityId: true,
+          createdAt: true,
+        },
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        adminUserId: payload.userId,
-        acao: `Criou usuário: ${user.nome} (${user.email}, papel: ${user.papel})`,
-        tabela: 'admin_users',
-        registroId: user.id,
-      },
+      await tx.auditLog.create({
+        data: {
+          adminUserId: payload.userId,
+          acao: `Criou usuário: ${created.nome} (${created.email}, papel: ${created.papel})`,
+          tabela: 'admin_users',
+          registroId: created.id,
+        },
+      });
+
+      return created;
     });
 
     return NextResponse.json(user, { status: 201 });
@@ -185,23 +189,38 @@ export async function PATCH(request: Request) {
       updateData.passwordHash = await bcrypt.hash(password, salt);
     }
 
-    const user = await prisma.adminUser.update({
-      where: { id },
-      data: updateData,
-      select: { id: true, nome: true, email: true, papel: true, nivelAcesso: true, municipalityId: true },
-    });
+    // Incrementa tokenVersion ao alterar senha, papel, nível ou município (revoga sessões antigas)
+    if (password || papel !== undefined || nivelAcesso !== undefined || municipalityId !== undefined) {
+      updateData.tokenVersion = { increment: 1 };
+    }
 
-    await prisma.auditLog.create({
-      data: {
-        adminUserId: payload.userId,
-        acao: `Atualizou usuário: ${user.nome} (${user.email})`,
-        tabela: 'admin_users',
-        registroId: user.id,
-      },
+    const user = await prisma.$transaction(async (tx) => {
+      const updated = await tx.adminUser.update({
+        where: { id },
+        data: updateData,
+        select: { id: true, nome: true, email: true, papel: true, nivelAcesso: true, municipalityId: true },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          adminUserId: payload.userId,
+          acao: `Atualizou usuário: ${updated.nome} (${updated.email})`,
+          tabela: 'admin_users',
+          registroId: updated.id,
+        },
+      });
+
+      return updated;
     });
 
     return NextResponse.json(user);
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === 'P2002') {
+      return NextResponse.json({ error: 'E-mail já está em uso por outro usuário.' }, { status: 409 });
+    }
+    if (error?.code === 'P2025') {
+      return NextResponse.json({ error: 'Usuário não encontrado.' }, { status: 404 });
+    }
     console.error('[Security Usuarios PATCH Error]:', error instanceof Error ? error.message : 'Unknown error');
     return NextResponse.json({ error: 'Erro interno ao atualizar usuário.' }, { status: 500 });
   }
@@ -230,19 +249,24 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'Você não pode excluir sua própria conta.' }, { status: 400 });
     }
 
-    await prisma.adminUser.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.adminUser.delete({ where: { id } });
 
-    await prisma.auditLog.create({
-      data: {
-        adminUserId: payload.userId,
-        acao: `Excluiu usuário ID: ${id}`,
-        tabela: 'admin_users',
-        registroId: id,
-      },
+      await tx.auditLog.create({
+        data: {
+          adminUserId: payload.userId,
+          acao: `Excluiu usuário ID: ${id}`,
+          tabela: 'admin_users',
+          registroId: id,
+        },
+      });
     });
 
     return NextResponse.json({ success: true });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === 'P2025') {
+      return NextResponse.json({ error: 'Usuário não encontrado.' }, { status: 404 });
+    }
     console.error('[Security Usuarios DELETE Error]:', error instanceof Error ? error.message : 'Unknown error');
     return NextResponse.json({ error: 'Erro interno ao excluir usuário.' }, { status: 500 });
   }

@@ -1,6 +1,29 @@
 import { CareNeed, RoutingResult, TriageDecision } from './types';
 import prisma from '../db';
 
+export const HEALTH_UNIT_CAPABILITIES: Array<{ code: string; label: string }> = [
+  { code: 'UBS_TERRITORIAL', label: 'UBS Territorial (Acolhimento Geral)' },
+  { code: 'UBS_CAPACITADA', label: 'UBS Capacitada (Avaliação Dermatoneurológica)' },
+  { code: 'REFERENCIA_DERMATONEUROLOGICA', label: 'Referência Dermatoneurológica' },
+  { code: 'EQUIPE_HANSENIASE', label: 'Equipe de Hanseníase / Seguimento' },
+  { code: 'SALA_CURATIVO', label: 'Sala de Curativos' },
+  { code: 'REABILITACAO', label: 'Reabilitação Física / Fisioterapia' },
+  { code: 'OFTALMOLOGIA', label: 'Oftalmologia / Saúde Ocular' },
+  { code: 'PSICOSSOCIAL', label: 'Apoio Psicossocial' },
+  { code: 'EQUIPE_APS', label: 'Equipe APS / Saúde da Família' },
+];
+
+export const VALID_CAPABILITY_CODES = new Set(HEALTH_UNIT_CAPABILITIES.map(c => c.code));
+
+export function normalizeTextForMatch(value: string | null | undefined): string {
+  if (!value || typeof value !== 'string') return '';
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 export function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371; // Earth's radius in km
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -11,7 +34,8 @@ export function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lo
       Math.cos((lat2 * Math.PI) / 180) *
       Math.sin(dLon / 2) *
       Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const clampedA = Math.min(1, Math.max(0, a));
+  const c = 2 * Math.atan2(Math.sqrt(clampedA), Math.sqrt(1 - clampedA));
   return R * c;
 }
 
@@ -50,6 +74,10 @@ function pickNearest(
   units: any[],
   ctx: { lat?: number | null; lng?: number | null; bairro?: string | null }
 ): { unit: any; distKm: number | null } {
+  if (!units || units.length === 0) {
+    return { unit: null, distKm: null };
+  }
+
   const numLat = typeof ctx.lat === 'number' ? ctx.lat : null;
   const numLng = typeof ctx.lng === 'number' ? ctx.lng : null;
 
@@ -59,7 +87,7 @@ function pickNearest(
     let closest = units[0];
 
     for (const u of units) {
-      if (u.lat !== null && u.lng !== null) {
+      if (u.lat !== null && u.lat !== undefined && u.lng !== null && u.lng !== undefined) {
         const d = calculateDistanceKm(numLat, numLng, u.lat, u.lng);
         if (d < minDistance) {
           minDistance = d;
@@ -73,18 +101,18 @@ function pickNearest(
     }
   }
 
-  // 2. Bairro match
-  if (ctx.bairro && typeof ctx.bairro === 'string') {
-    const norm = ctx.bairro.toLowerCase().trim();
-    const found = units.find(
-      u =>
-        u.bairro?.toLowerCase().trim() === norm ||
-        u.bairro?.toLowerCase().includes(norm) ||
-        norm.includes(u.bairro?.toLowerCase() || '')
-    );
-    if (found) {
-      return { unit: found, distKm: null };
-    }
+  // 2. Bairro match normalizado (sem acentos e sem falso match com string vazia)
+  const norm = normalizeTextForMatch(ctx.bairro);
+  if (norm.length >= 2) {
+    const exactMatch = units.find(u => normalizeTextForMatch(u.bairro) === norm);
+    if (exactMatch) return { unit: exactMatch, distKm: null };
+
+    const partialMatch = units.find(u => {
+      const uBairro = normalizeTextForMatch(u.bairro);
+      if (uBairro.length < 2) return false;
+      return uBairro.includes(norm) || norm.includes(uBairro);
+    });
+    if (partialMatch) return { unit: partialMatch, distKm: null };
   }
 
   // 3. Fallback: primeira da lista
@@ -99,11 +127,14 @@ export async function resolveService(
     lng?: number | null;
     bairro?: string | null;
     routingConfig?: any;
+    units?: any[];
   }
 ): Promise<RoutingResult> {
-  const municipalityUnits = await prisma.healthUnit.findMany({
-    where: { municipalityId: ctx.municipalityId },
-  });
+  const municipalityUnits = Array.isArray(ctx.units)
+    ? ctx.units
+    : await prisma.healthUnit.findMany({
+        where: { municipalityId: ctx.municipalityId },
+      });
 
   const fallbackUnit =
     municipalityUnits.find(u => u.ehFallback) ||
@@ -139,39 +170,47 @@ export async function resolveService(
 
   if (candidatas.length > 0) {
     const { unit, distKm } = pickNearest(candidatas, ctx);
-    return {
-      servicoTipo: tipo,
-      unidadeId: unit.id,
-      unidadeNome: unit.nome,
-      usouFallback: false,
-      distanciaKm: distKm,
-    };
+    if (unit) {
+      return {
+        servicoTipo: tipo,
+        unidadeId: unit.id,
+        unidadeNome: unit.nome,
+        usouFallback: false,
+        distanciaKm: distKm,
+      };
+    }
   }
 
-  // 4. Tipo alternativo (se houver na matriz)
-  const alternativo = configServico.NIVEL_3?.alternativo || configServico.default?.fallback;
+  // 4. Tipo alternativo (NIVEL_3.alternativo somente quando prioridade === NIVEL_3)
+  const alternativo =
+    decision.prioridade === 'NIVEL_3' && configServico.NIVEL_3?.alternativo
+      ? configServico.NIVEL_3.alternativo
+      : configServico.default?.fallback;
+
   if (alternativo) {
     const candidatasAlt = municipalityUnits.filter(
       u => Array.isArray(u.capacidades) && u.capacidades.includes(alternativo)
     );
     if (candidatasAlt.length > 0) {
       const { unit, distKm } = pickNearest(candidatasAlt, ctx);
-      return {
-        servicoTipo: alternativo,
-        unidadeId: unit.id,
-        unidadeNome: unit.nome,
-        usouFallback: true,
-        motivoFallback: `alternativo_${tipo}_para_${alternativo}`,
-        distanciaKm: distKm,
-      };
+      if (unit) {
+        return {
+          servicoTipo: alternativo,
+          unidadeId: unit.id,
+          unidadeNome: unit.nome,
+          usouFallback: true,
+          motivoFallback: `alternativo_${tipo}_para_${alternativo}`,
+          distanciaKm: distKm,
+        };
+      }
     }
   }
 
-  // 5. Fallback Universal: UBS territorial coordenadora
-  const { unit, distKm } = pickNearest(
-    municipalityUnits.filter(u => u.ehFallback || u.tipo.toLowerCase().includes('ubs')),
-    ctx
+  // 5. Fallback Universal: UBS territorial coordenadora (ou todas as unidades com GPS)
+  const fallbackPool = municipalityUnits.filter(
+    u => u.ehFallback || normalizeTextForMatch(u.tipo).includes('ubs')
   );
+  const { unit, distKm } = pickNearest(fallbackPool.length > 0 ? fallbackPool : municipalityUnits, ctx);
 
   const finalUnit = unit || fallbackUnit;
 

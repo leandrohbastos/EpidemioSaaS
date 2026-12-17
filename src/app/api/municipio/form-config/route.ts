@@ -50,7 +50,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Acesso restrito.' }, { status: 403 });
     }
     
-    if (payload.nivelAcesso && payload.nivelAcesso < 2) {
+    if (payload.papel !== 'superadmin' && (payload.nivelAcesso ?? 0) < 2) {
       return NextResponse.json({ error: 'Nível de acesso insuficiente para criar pastas.' }, { status: 403 });
     }
 
@@ -118,7 +118,7 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Acesso restrito.' }, { status: 403 });
     }
     
-    if (payload.nivelAcesso && payload.nivelAcesso < 2) {
+    if (payload.papel !== 'superadmin' && (payload.nivelAcesso ?? 0) < 2) {
       return NextResponse.json({ error: 'Nível de acesso insuficiente para salvar alterações.' }, { status: 403 });
     }
 
@@ -165,7 +165,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'Acesso restrito.' }, { status: 403 });
     }
 
-    if (payload.nivelAcesso && payload.nivelAcesso < 3) {
+    if (payload.papel !== 'superadmin' && (payload.nivelAcesso ?? 0) < 3) {
       return NextResponse.json({ error: 'Apenas nível Total pode excluir pastas.' }, { status: 403 });
     }
 

@@ -27,9 +27,8 @@ prisma/dev.db*
 
 # Arquivos de ambiente sensíveis
 .env
-.env.local
-.env.development
-# .env.production é copiado via env_file no compose, não no build
+.env.*
+!.env.example
 
 # Arquivos do sistema operacional
 .DS_Store

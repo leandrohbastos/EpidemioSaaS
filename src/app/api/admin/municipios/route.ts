@@ -92,61 +92,63 @@ export async function POST(request: Request) {
       ? moduloPadrao
       : 'triagem';
 
-    const municipality = await prisma.municipality.create({
-      data: {
-        nome: String(nome).trim().substring(0, 100),
-        uf: String(uf).trim().toUpperCase().substring(0, 2),
-        slug: sanitizedSlug,
-        corPrincipal: corPrincipal ? String(corPrincipal).substring(0, 10) : '#2E7D5B',
-        corSecundaria: corSecundaria ? String(corSecundaria).substring(0, 10) : '#D98E6A',
-        contatoEmail: contatoEmail ? String(contatoEmail).trim().substring(0, 100) : null,
-        contatoTelefone: contatoTelefone ? String(contatoTelefone).trim().substring(0, 30) : null,
-        configFormulario: defaultFormConfig,
-        logoUrl: logoUrl ? String(logoUrl).trim().substring(0, 300) : null,
-        modulosAtivos: sanitizedModulos,
-        moduloPadrao: sanitizedModuloPadrao,
-        motorVersao: 'v2',
-        ativo: true,
-      },
-    });
-
-    // Definir quais modelos serão criados para este município:
-    // Por padrão instala TODOS os modelos disponíveis oficiais (Hanseníase v2, Dengue, Tuberculose, Quiz)
     const allAvailableKeys = Object.keys(AVAILABLE_TEMPLATES);
     const templatesToInstall = Array.isArray(selectedTemplates) && selectedTemplates.length > 0
       ? selectedTemplates
       : allAvailableKeys;
 
-    const workspacesData = templatesToInstall
-      .map((key: string) => AVAILABLE_TEMPLATES[key])
-      .filter(Boolean)
-      .map((t) => ({
-        municipalityId: municipality.id,
-        nome: t.name,
-        slug: t.slug,
-        tipo: t.type,
-        patologia: t.patologia || (t.type === 'quiz' ? 'educativo' : 'hanseniase'),
-        motorVersao: (t.patologia === 'hanseniase' ? 'v2' : 'v1') as 'v2' | 'v1',
-        versaoQuestionario: '2.0.0',
-        versaoCatalogo: '2.0.0',
-        configFormulario: t.config,
-        configRegras: t.defaultRules,
-        ativo: true,
-      }));
-
-    if (workspacesData.length > 0) {
-      await prisma.formWorkspace.createMany({
-        data: workspacesData,
+    const municipality = await prisma.$transaction(async (tx) => {
+      const created = await tx.municipality.create({
+        data: {
+          nome: String(nome).trim().substring(0, 100),
+          uf: String(uf).trim().toUpperCase().substring(0, 2),
+          slug: sanitizedSlug,
+          corPrincipal: corPrincipal ? String(corPrincipal).substring(0, 10) : '#2E7D5B',
+          corSecundaria: corSecundaria ? String(corSecundaria).substring(0, 10) : '#D98E6A',
+          contatoEmail: contatoEmail ? String(contatoEmail).trim().substring(0, 100) : null,
+          contatoTelefone: contatoTelefone ? String(contatoTelefone).trim().substring(0, 30) : null,
+          configFormulario: defaultFormConfig,
+          logoUrl: logoUrl ? String(logoUrl).trim().substring(0, 300) : null,
+          modulosAtivos: sanitizedModulos,
+          moduloPadrao: sanitizedModuloPadrao,
+          motorVersao: 'v2',
+          ativo: true,
+        },
       });
-    }
 
-    await prisma.auditLog.create({
-      data: {
-        adminUserId: payload.userId,
-        acao: `Criou município: ${municipality.nome} (${municipality.uf}) com ${workspacesData.length} modelo(s) de fluxo`,
-        tabela: 'municipalities',
-        registroId: municipality.id,
-      },
+      const workspacesData = templatesToInstall
+        .map((key: string) => AVAILABLE_TEMPLATES[key])
+        .filter(Boolean)
+        .map((t) => ({
+          municipalityId: created.id,
+          nome: t.name,
+          slug: t.slug,
+          tipo: t.type,
+          patologia: t.patologia || (t.type === 'quiz' ? 'educativo' : 'hanseniase'),
+          motorVersao: (t.patologia === 'hanseniase' ? 'v2' : 'v1') as 'v2' | 'v1',
+          versaoQuestionario: '2.0.0',
+          versaoCatalogo: '2.0.0',
+          configFormulario: t.config,
+          configRegras: t.defaultRules,
+          ativo: true,
+        }));
+
+      if (workspacesData.length > 0) {
+        await tx.formWorkspace.createMany({
+          data: workspacesData,
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          adminUserId: payload.userId,
+          acao: `Criou município: ${created.nome} (${created.uf}) com ${workspacesData.length} modelo(s) de fluxo`,
+          tabela: 'municipalities',
+          registroId: created.id,
+        },
+      });
+
+      return created;
     });
 
     return NextResponse.json(municipality, { status: 201 });
@@ -201,22 +203,29 @@ export async function PATCH(request: Request) {
       updateData.moduloPadrao = moduloPadrao;
     }
 
-    const municipality = await prisma.municipality.update({
-      where: { id },
-      data: updateData,
-    });
+    const municipality = await prisma.$transaction(async (tx) => {
+      const updated = await tx.municipality.update({
+        where: { id },
+        data: updateData,
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        adminUserId: payload.userId,
-        acao: `Atualizou município: ${municipality.nome}`,
-        tabela: 'municipalities',
-        registroId: municipality.id,
-      },
+      await tx.auditLog.create({
+        data: {
+          adminUserId: payload.userId,
+          acao: `Atualizou município: ${updated.nome}`,
+          tabela: 'municipalities',
+          registroId: updated.id,
+        },
+      });
+
+      return updated;
     });
 
     return NextResponse.json(municipality);
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === 'P2025') {
+      return NextResponse.json({ error: 'Município não encontrado.' }, { status: 404 });
+    }
     console.error('[Security Municipios PATCH Error]:', error instanceof Error ? error.message : 'Unknown error');
     return NextResponse.json({ error: 'Erro interno ao atualizar município.' }, { status: 500 });
   }
@@ -242,22 +251,27 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'ID é obrigatório.' }, { status: 400 });
     }
 
-    const municipality = await prisma.municipality.update({
-      where: { id },
-      data: { ativo: false },
-    });
+    await prisma.$transaction(async (tx) => {
+      const municipality = await tx.municipality.update({
+        where: { id },
+        data: { ativo: false },
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        adminUserId: payload.userId,
-        acao: `Desativou município: ${municipality.nome}`,
-        tabela: 'municipalities',
-        registroId: municipality.id,
-      },
+      await tx.auditLog.create({
+        data: {
+          adminUserId: payload.userId,
+          acao: `Desativou município: ${municipality.nome}`,
+          tabela: 'municipalities',
+          registroId: municipality.id,
+        },
+      });
     });
 
     return NextResponse.json({ success: true });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === 'P2025') {
+      return NextResponse.json({ error: 'Município não encontrado.' }, { status: 404 });
+    }
     console.error('[Security Municipios DELETE Error]:', error instanceof Error ? error.message : 'Unknown error');
     return NextResponse.json({ error: 'Erro interno ao desativar município.' }, { status: 500 });
   }

@@ -792,6 +792,17 @@ export const defaultFormConfig = {
         primaryColor: '#2A6E4B'
       }
     },
+    {
+      id: 'SWITCH_CONTATO_SINTOMAS',
+      type: 'switchNode',
+      position: { x: 1080, y: 1120 },
+      data: {
+        fieldId: 'CONTATO_TEM_SINTOMAS',
+        paths: [
+          { id: 'path_contato_sintomas', value: 'sim', label: 'Sim, percebeu sinais' }
+        ]
+      }
+    },
 
     // Ramo 3: Pessoa Já Acometida (Ex-paciente)
     {
@@ -901,7 +912,9 @@ export const defaultFormConfig = {
 
     // Caminho 2: Contato
     { id: 'e-cont-check', source: 'CONTACT_FLOW', target: 'CONTACT_SYMPTOMS_CHECK', type: 'smoothstep', animated: true },
-    { id: 'e-check-psico', source: 'CONTACT_SYMPTOMS_CHECK', target: 'PSYCHOSOCIAL', type: 'smoothstep', animated: true },
+    { id: 'e-check-sw', source: 'CONTACT_SYMPTOMS_CHECK', target: 'SWITCH_CONTATO_SINTOMAS', type: 'smoothstep', animated: true },
+    { id: 'e-swcs-signs', source: 'SWITCH_CONTATO_SINTOMAS', sourceHandle: 'path_contato_sintomas', target: 'SIGNS', type: 'smoothstep', animated: true },
+    { id: 'e-swcs-fallback', source: 'SWITCH_CONTATO_SINTOMAS', sourceHandle: 'fallback', target: 'PSYCHOSOCIAL', type: 'smoothstep', animated: true },
 
     // Caminho 3: Pessoa Acometida
     { id: 'e-aff-eyes', source: 'AFFECTED_STATUS', target: 'AFFECTED_EYES', type: 'smoothstep', animated: true },

@@ -4,6 +4,7 @@ import {
   X, Type, Layers, GitBranch, List, Trash2, Plus, Edit2, 
   ChevronDown, ChevronUp, CheckSquare, AlignLeft, Hash, Copy, Sparkles, AlertCircle
 } from 'lucide-react';
+import { lintForbiddenTerms } from '@/lib/triage/catalog';
 
 interface PropertiesSidebarProps {
   node: Node;
@@ -99,13 +100,13 @@ export default function PropertiesSidebar({
     }
   };
 
-  // Duplicar pergunta
+  // Duplicar pergunta (sufixo único anti-colisão)
   const handleDuplicateField = (idx: number) => {
     const currentFields = (node.data.fields as any[]) || [];
     const target = getFieldDefinition(currentFields[idx]);
     const duplicated = {
       ...target,
-      id: `${target.id}_COPIA`,
+      id: `${target.id}_CP_${Date.now().toString().slice(-4)}`,
       text: `${target.text} (Cópia)`
     };
     const newFields = [...currentFields, duplicated];
@@ -163,11 +164,7 @@ export default function PropertiesSidebar({
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {onDeleteNode && (
             <button 
-              onClick={() => {
-                if (confirm(`Tem certeza que deseja excluir o card "${node.data.title || node.id}" e suas conexões?`)) {
-                  onDeleteNode(node.id);
-                }
-              }}
+              onClick={() => onDeleteNode(node.id)}
               style={{ 
                 background: '#FEE2E2', 
                 border: 'none', 
@@ -791,7 +788,7 @@ export default function PropertiesSidebar({
               )}
             </div>
 
-            {/* Motivo do Relato com Linter de Termos Proibidos */}
+            {/* Motivo do Relato com Linter de Termos Proibidos em tempo real */}
             <div>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#374151', marginBottom: '6px' }}>
                 MOTIVO DO ENCAMINHAMENTO (Frase de Relato)
@@ -803,9 +800,22 @@ export default function PropertiesSidebar({
                 placeholder="Ex: Relatou mancha com alteração de sensibilidade"
                 style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #D1D5DB', borderRadius: '8px', fontSize: '13px' }}
               />
-              <span style={{ fontSize: '11px', color: '#6B7280', display: 'block', marginTop: 4 }}>
-                Descreva o sinal relatado pelo cidadão, sem emitir diagnósticos.
-              </span>
+              {(() => {
+                const textVal = (node.data.motivo as string) || (node.data.alert as string) || '';
+                const lint = lintForbiddenTerms(textVal);
+                if (!lint.valid) {
+                  return (
+                    <span style={{ fontSize: '11px', color: '#DC2626', fontWeight: 700, display: 'block', marginTop: 4 }}>
+                      ⚠️ Termo proibido detectado: &quot;{lint.foundTerm}&quot;. Use linguagem descritiva sem diagnóstico.
+                    </span>
+                  );
+                }
+                return (
+                  <span style={{ fontSize: '11px', color: '#6B7280', display: 'block', marginTop: 4 }}>
+                    Descreva o sinal relatado pelo cidadão, sem emitir diagnósticos.
+                  </span>
+                );
+              })()}
             </div>
 
             {/* Necessidades de Cuidado (Chips / Seleção) */}

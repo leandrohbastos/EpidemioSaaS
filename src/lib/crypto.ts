@@ -5,15 +5,38 @@ import crypto from 'crypto';
  */
 
 const ALGORITHM = 'aes-256-gcm';
-const IV_LENGTH = 16;
-const AUTH_TAG_LENGTH = 16;
+const IV_LENGTH = 12;
 
 /**
- * Deriva uma chave de 32 bytes a partir do segredo da aplicação
+ * Deriva uma chave de 32 bytes via HKDF a partir de ENCRYPTION_KEY dedicada
  */
 function getEncryptionKey(): Buffer {
-  const secret = process.env.ENCRYPTION_KEY || process.env.JWT_SECRET || 'epidemiosaas-secure-default-key-32-chars';
-  return crypto.createHash('sha256').update(secret).digest();
+  const raw = process.env.ENCRYPTION_KEY?.trim();
+  if (!raw || raw.length < 32) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('[Crypto Fatal] ENCRYPTION_KEY ausente ou menor que 32 caracteres em produção.');
+    }
+    const devSecret = raw && raw.length > 0 ? raw : 'dev-only-epidemiosaas-encryption-key-32ch';
+    return Buffer.from(
+      crypto.hkdfSync(
+        'sha256',
+        Buffer.from(devSecret, 'utf8'),
+        Buffer.from('epidemiosaas-aes-gcm-v1', 'utf8'),
+        Buffer.from('pii-encryption', 'utf8'),
+        32
+      )
+    );
+  }
+
+  return Buffer.from(
+    crypto.hkdfSync(
+      'sha256',
+      Buffer.from(raw, 'utf8'),
+      Buffer.from('epidemiosaas-aes-gcm-v1', 'utf8'),
+      Buffer.from('pii-encryption', 'utf8'),
+      32
+    )
+  );
 }
 
 /**
@@ -57,6 +80,29 @@ export function decryptData(cipherText: string): string | null {
   }
 }
 
+const ENCRYPTED_FORMAT_REGEX = /^[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/i;
+
+/**
+ * Criptografa campo opcional de PII (retorna null se vazio)
+ */
+export function encryptFieldSafe(value: string | null | undefined): string | null {
+  if (!value || typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  return encryptData(trimmed);
+}
+
+/**
+ * Descriptografa campo opcional de PII com retrocompatibilidade para registros legados em texto claro
+ */
+export function decryptFieldSafe(value: string | null | undefined): string | null {
+  if (!value || typeof value !== 'string') return null;
+  if (!ENCRYPTED_FORMAT_REGEX.test(value)) {
+    return value;
+  }
+  return decryptData(value) ?? null;
+}
+
 /**
  * Gera hash SHA-256 para tokens de uso único (recuperação de senha, ativação)
  * Garante que tokens armazenados no banco não sejam legíveis em caso de vazamento
@@ -81,20 +127,21 @@ export function timingSafeCompare(a: string, b: string): boolean {
 
 /**
  * Sanitiza valores para evitar injeção de fórmulas em CSV (CWE-1236 / CSV Injection)
+ * e aplica quoting RFC 4180 sequencialmente.
  */
-export function sanitizeCsvField(value: any): string {
+export function sanitizeCsvField(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const str = String(value).trim();
-  
-  // Se o campo começa com caracteres de fórmula (=, +, -, @, tab, retorno), escapa com apóstrofo
+  let str = String(value).trim();
+
+  // Escapa caracteres iniciadores de fórmula (=, +, -, @, tab, CR)
   if (/^[=+\-@\t\r]/.test(str)) {
-    return `'${str.replace(/"/g, '""')}`;
+    str = `'${str}`;
   }
-  
-  // Escapa aspas duplas caso contenha ponto-e-vírgula ou quebra de linha
-  if (str.includes(';') || str.includes('\n') || str.includes('"')) {
+
+  // Envolve em aspas duplas se contiver delimitador, aspas ou quebra de linha
+  if (/[;,"\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
-  
+
   return str;
 }

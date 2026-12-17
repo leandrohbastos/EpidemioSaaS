@@ -64,7 +64,7 @@ async function main() {
   }
   console.log('✅ Workspaces modelo sincronizados para Arari (Hanseníase v2 Oficial, Dengue, Tuberculose, Quiz).');
 
-  // 3. Garantir Unidades de Saúde de Arari (Com capacidades v2 e fallback)
+  // 3. Garantir Unidades de Saúde de Arari (Com capacidades alinhadas à DEFAULT_ROUTING_MATRIX e fallback)
   const existingUnits = await prisma.healthUnit.count({ where: { municipalityId: arari.id } });
   if (existingUnits === 0) {
     await prisma.healthUnit.createMany({
@@ -79,9 +79,9 @@ async function main() {
           lng: -44.7891,
           horario: 'Seg a Sex, 07:00 às 17:00',
           telefone: '(98) 98765-4321',
-          ativo: true,
+          ehReferencia: false,
           ehFallback: false,
-          capacidades: ['AVALIACAO_DERMATONEUROLOGICA', 'NOTIFICACAO_SINAN', 'EXAME_CONTATOS'],
+          capacidades: ['UBS_TERRITORIAL', 'UBS_CAPACITADA', 'EQUIPE_HANSENIASE', 'EQUIPE_APS'],
         },
         {
           municipalityId: arari.id,
@@ -93,16 +93,18 @@ async function main() {
           lng: -44.7874,
           horario: 'Seg a Sex, 07:00 às 19:00',
           telefone: '(98) 98765-4322',
-          ativo: true,
+          ehReferencia: true,
           ehFallback: true,
           capacidades: [
-            'AVALIACAO_DERMATONEUROLOGICA',
-            'CURATIVO',
-            'REABILITACAO_FISICA',
-            'APOIO_PSICOSSOCIAL',
-            'DIAGNOSTICO_DIFERENCIAL',
-            'NOTIFICACAO_SINAN',
-            'EXAME_CONTATOS',
+            'REFERENCIA_DERMATONEUROLOGICA',
+            'UBS_CAPACITADA',
+            'UBS_TERRITORIAL',
+            'EQUIPE_HANSENIASE',
+            'SALA_CURATIVO',
+            'REABILITACAO',
+            'OFTALMOLOGIA',
+            'PSICOSSOCIAL',
+            'EQUIPE_APS',
           ],
         },
         {
@@ -115,9 +117,9 @@ async function main() {
           lng: -44.7952,
           horario: 'Seg a Sex, 08:00 às 14:00',
           telefone: '(98) 98765-4323',
-          ativo: true,
+          ehReferencia: false,
           ehFallback: false,
-          capacidades: ['EXAME_CONTATOS'],
+          capacidades: ['UBS_TERRITORIAL', 'EQUIPE_APS'],
         },
       ],
     });
@@ -137,21 +139,27 @@ async function main() {
     console.log('✅ Origens de QR Code criadas.');
   }
 
-  // 5. Garantir Usuários Administradores Iniciais com Credenciais Válidas (Upsert)
-  const superAdminPassword = process.env.INITIAL_ADMIN_PASSWORD || 'Admin@123';
-  const gestorPassword = process.env.INITIAL_GESTOR_PASSWORD || process.env.INITIAL_ADMIN_PASSWORD || 'Gestor@123';
-  
+  // 5. Garantir Usuários Administradores Iniciais (sem sobrescrever senha já existente)
+  const isProd = process.env.NODE_ENV === 'production';
+  const rawAdminPwd = process.env.INITIAL_ADMIN_PASSWORD?.trim();
+  const rawGestorPwd = process.env.INITIAL_GESTOR_PASSWORD?.trim();
+
+  if (isProd && (!rawAdminPwd || rawAdminPwd.length < 10 || !rawGestorPwd || rawGestorPwd.length < 10)) {
+    throw new Error(
+      '[Seed Fatal] Em produção, INITIAL_ADMIN_PASSWORD e INITIAL_GESTOR_PASSWORD (>= 10 caracteres) são obrigatórias.'
+    );
+  }
+
+  const superAdminPassword = rawAdminPwd || 'DevAdmin@2026!';
+  const gestorPassword = rawGestorPwd || 'DevGestor@2026!';
+
   const salt = await bcrypt.genSalt(12);
   const superAdminHash = await bcrypt.hash(superAdminPassword, salt);
   const gestorHash = await bcrypt.hash(gestorPassword, salt);
 
   await prisma.adminUser.upsert({
     where: { email: 'superadmin@epidemiosaas.com.br' },
-    update: {
-      passwordHash: superAdminHash,
-      papel: 'superadmin',
-      nivelAcesso: 3,
-    },
+    update: {},
     create: {
       nome: 'Super Administrador',
       email: 'superadmin@epidemiosaas.com.br',
@@ -164,12 +172,7 @@ async function main() {
 
   await prisma.adminUser.upsert({
     where: { email: 'gestor@arari.ma.gov.br' },
-    update: {
-      passwordHash: gestorHash,
-      papel: 'gestor',
-      nivelAcesso: 3,
-      municipalityId: arari.id,
-    },
+    update: {},
     create: {
       nome: 'Gestor Municipal Arari',
       email: 'gestor@arari.ma.gov.br',

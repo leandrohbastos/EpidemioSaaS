@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import { Shield, LogOut, LayoutDashboard, FileSpreadsheet, Download,
   AlertCircle, Activity, User, Eye, EyeOff, FileText, PieChart,
   Settings, Save, Plus, Trash2, GripVertical, Link as LinkIcon, QrCode, Copy, GitBranch, Map,
-  HelpCircle, ClipboardList, Edit3, Power, Phone, MapPin, ExternalLink, Printer, MessageSquare, CheckCircle, X
+  HelpCircle, ClipboardList, Edit3, Power, Phone, MapPin, ExternalLink, Printer, MessageSquare, CheckCircle, X, Radar
 } from 'lucide-react';
 import FlowBuilder from '@/components/FlowBuilder/FlowBuilder';
 import HealthUnitsManager from '@/components/HealthUnitsManager';
@@ -12,6 +13,8 @@ import { QRCodeCanvas } from 'qrcode.react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { defaultFormConfig } from '@/lib/defaultFormConfig';
+
+const VigilanceMap = dynamic(() => import('@/components/VigilanceMap'), { ssr: false });
 
 // ============================
 // Types
@@ -50,6 +53,7 @@ interface TriageSession {
   pontoReferencia?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  workspaceId?: string | null;
   status: string;
   createdAt: string;
   responses?: UserResponseItem[];
@@ -59,7 +63,7 @@ interface TriageSession {
     unidadeIndicada: string;
     alertas: string;
     regrasAplicadas?: string;
-    prioridade?: 'NIVEL_3' | 'NIVEL_2' | 'NIVEL_1' | 'EDUCATIVO' | string;
+    prioridade?: 'NIVEL_3' | 'NIVEL_2' | 'NIVEL_1' | 'NIVEL_0' | 'EDUCATIVO' | string;
     motivo?: string;
     prazoDias?: number;
     necessidades?: string[] | string;
@@ -107,8 +111,22 @@ export default function MunicipioPage() {
   const [filterFrom, setFilterFrom] = useState('');
   const [filterTo, setFilterTo] = useState('');
 
+  // Queue filters & pagination
+  const [queueSearch, setQueueSearch] = useState('');
+  const [queuePriority, setQueuePriority] = useState('todos');
+  const [queueStatus, setQueueStatus] = useState('todos');
+  const [queuePage, setQueuePage] = useState(1);
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
+  const QUEUE_PAGE_SIZE = 20;
+
   // Tabs
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'healthUnits' | 'workspaces'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'healthUnits' | 'workspaces' | 'qrSources' | 'vigilancia'>('dashboard');
+
+  // QR Campaigns & Vigilância State
+  const [qrSources, setQrSources] = useState<any[]>([]);
+  const [newQrCodigo, setNewQrCodigo] = useState('');
+  const [newQrDesc, setNewQrDesc] = useState('');
+  const [vigilanciaData, setVigilanciaData] = useState<any>(null);
 
   // Workspaces State
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -125,23 +143,90 @@ export default function MunicipioPage() {
   const primaryColor = user?.municipio?.corPrincipal || '#2A6E4B';
 
   useEffect(() => {
-    const t = localStorage.getItem('muni_token');
-    const u = localStorage.getItem('muni_user');
-    if (t && u) {
-      const parsed = JSON.parse(u);
-      if (parsed.papel !== 'superadmin') {
-        setToken(t);
-        setUser(parsed);
+    try {
+      const t = localStorage.getItem('muni_token');
+      const u = localStorage.getItem('muni_user');
+      if (t && u) {
+        const parsed = JSON.parse(u);
+        if (parsed?.papel !== 'superadmin') {
+          setToken(t);
+          setUser(parsed);
+        }
       }
+    } catch (err) {
+      console.error('Erro ao restaurar sessão municipal:', err);
+      localStorage.removeItem('muni_token');
+      localStorage.removeItem('muni_user');
     }
   }, []);
 
   useEffect(() => {
     if (token) {
       if (activeTab === 'dashboard') fetchData();
+      if (activeTab === 'qrSources') fetchQrSources();
+      if (activeTab === 'vigilancia') fetchVigilancia();
       fetchMunicipalityInfo(); 
     }
   }, [token, activeTab]);
+
+  const fetchQrSources = async () => {
+    try {
+      const res = await fetch('/api/municipio/qr-sources', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setQrSources(await res.json());
+    } catch (e) {
+      console.error('Erro ao buscar campanhas QR:', e);
+    }
+  };
+
+  const createQrSource = async () => {
+    if (!newQrCodigo.trim() || !newQrDesc.trim()) {
+      alert('Preencha código e descrição da campanha QR.');
+      return;
+    }
+    try {
+      const res = await fetch('/api/municipio/qr-sources', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ codigo: newQrCodigo, descricao: newQrDesc }),
+      });
+      if (res.ok) {
+        setNewQrCodigo('');
+        setNewQrDesc('');
+        fetchQrSources();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || 'Erro ao criar campanha QR.');
+      }
+    } catch (e) {
+      console.error('Erro ao criar campanha QR:', e);
+    }
+  };
+
+  const deleteQrSource = async (id: string) => {
+    if (!confirm('Deseja excluir esta campanha QR?')) return;
+    try {
+      const res = await fetch(`/api/municipio/qr-sources?id=${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) fetchQrSources();
+      else {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || 'Erro ao excluir.');
+      }
+    } catch (e) {
+      console.error('Erro ao excluir QR:', e);
+    }
+  };
+
+  const fetchVigilancia = async () => {
+    try {
+      const res = await fetch('/api/municipio/vigilancia', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setVigilanciaData(await res.json());
+    } catch (e) {
+      console.error('Erro ao buscar vigilância:', e);
+    }
+  };
 
   const fetchMunicipalityInfo = async () => {
     try {
@@ -276,9 +361,10 @@ export default function MunicipioPage() {
     finally { setLoading(false); }
   };
 
-  // Humanização de perguntas e respostas para exibição na ficha
-  const formatResponseDisplay = (fieldId: string, rawVal: string) => {
-    const fieldsList = (workspaces && workspaces[0]?.configFormulario?.fields) || defaultFormConfig.fields || [];
+  // Humanização de perguntas e respostas para exibição na ficha (suporta múltiplos workspaces)
+  const formatResponseDisplay = (fieldId: string, rawVal: string, workspaceId?: string | null) => {
+    const targetWs = workspaceId ? workspaces.find(w => w.id === workspaceId) : workspaces[0];
+    const fieldsList = targetWs?.configFormulario?.fields || defaultFormConfig.fields || [];
     const field = fieldsList.find((f: any) => f.id === fieldId) || { text: fieldId, options: [] };
 
     let parsedVal = rawVal;
@@ -305,7 +391,7 @@ export default function MunicipioPage() {
   };
 
   const getDeadlineStatus = (createdAtStr: string, prazoDias?: number) => {
-    if (prazoDias === undefined || prazoDias === null) return null;
+    if (prazoDias === undefined || prazoDias === null || prazoDias <= 0) return null;
     const created = new Date(createdAtStr).getTime();
     const deadline = created + prazoDias * 24 * 60 * 60 * 1000;
     const now = Date.now();
@@ -341,10 +427,13 @@ export default function MunicipioPage() {
   };
 
   const calculateStats = (data: TriageSession[]) => {
-    const today = new Date().toISOString().split('T')[0];
+    const todayBrt = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
     const s = {
       total: data.length,
-      hoje: data.filter(x => x.createdAt.startsWith(today)).length,
+      hoje: data.filter(x => {
+        const dStr = new Date(x.createdAt).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+        return dStr === todayBrt;
+      }).length,
       prioritarios: data.filter(x => x.result?.prioridade === 'NIVEL_3' || x.result?.classificacao === 'PRIORIDADE_AVALIACAO').length,
       classificacoes: { INFORMATIVO: 0, ATENCAO: 0, PROCURAR_UBS: 0, PRIORIDADE_AVALIACAO: 0 }
     };
@@ -372,7 +461,7 @@ export default function MunicipioPage() {
       const data = await res.json();
       if (res.ok) {
         if (data.user.papel === 'superadmin') {
-          setLoginError('Super admins devem usar o painel geral (porta 3051).');
+          setLoginError('Super admins devem usar o painel geral (/admin).');
           return;
         }
         localStorage.setItem('muni_token', data.token);
@@ -387,10 +476,35 @@ export default function MunicipioPage() {
   };
 
   const handleLogout = () => {
+    fetch('/api/auth/logout', { method: 'POST' }).catch(() => null);
     localStorage.removeItem('muni_token');
     localStorage.removeItem('muni_user');
     setToken(null);
     setUser(null);
+  };
+
+  const handleUpdateStatus = async (sessionId: string, newStatus: string) => {
+    if (!token) return;
+    setUpdatingStatusId(sessionId);
+    try {
+      const res = await fetch('/api/admin/queue', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sessionId, status: newStatus }),
+      });
+      if (res.ok) {
+        setSessions(prev => prev.map(s => (s.id === sessionId ? { ...s, status: newStatus } : s)));
+        setSelectedSession(prev => (prev && prev.id === sessionId ? { ...prev, status: newStatus } : prev));
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || 'Não foi possível atualizar o status.');
+      }
+    } catch (e) {
+      console.error('Erro ao atualizar status:', e);
+      alert('Erro de conexão ao atualizar status.');
+    } finally {
+      setUpdatingStatusId(null);
+    }
   };
 
   const handleExport = async (format: 'csv' | 'json' | 'pdf') => {
@@ -399,15 +513,32 @@ export default function MunicipioPage() {
     if (filterFrom) url += `&from=${filterFrom}`;
     if (filterTo) url += `&to=${filterTo}`;
 
-    if (format === 'csv') {
-      window.open(url, '_blank');
-    } else {
+    try {
       const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || 'Erro ao exportar dados.');
+        return;
+      }
+
+      if (format === 'csv') {
+        const blob = await res.blob();
+        const dlUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = dlUrl;
+        a.download = 'relatorio-desmanchar.csv';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(dlUrl);
+        return;
+      }
+
       const data = await res.json();
-      
+
       if (format === 'pdf') {
         const doc = new jsPDF();
-        
+
         let startY = 22;
         if (user?.municipio?.logoUrl) {
           try {
@@ -437,34 +568,34 @@ export default function MunicipioPage() {
 
         doc.setFontSize(18);
         doc.text(`Relatorio de Triagens - ${user?.municipio?.nome || 'Municipio'}`, 14, startY);
-        
+
         doc.setFontSize(11);
         doc.setTextColor(100);
-        doc.text(`Gerado em: ${new Date().toLocaleString()}`, 14, startY + 8);
-        
-        const tableColumn = ["Data/Hora", "Cidadão", "Bairro", "Classificação", "Status"];
+        doc.text(`Gerado em: ${new Date().toLocaleString('pt-BR')}`, 14, startY + 8);
+
+        const tableColumn = ['Data/Hora', 'Cidadão', 'Bairro', 'Prioridade', 'Unidade', 'Status'];
         const tableRows: any[] = [];
         const items = Array.isArray(data) ? data : (data.dados || []);
 
         items.forEach((item: any) => {
-          const dataHora = item.data && item.hora 
-            ? `${item.data} ${item.hora}` 
-            : (item.createdAt ? new Date(item.createdAt).toLocaleString() : '—');
-          
-          const sessionData = [
+          const dataHora = item.data && item.hora
+            ? `${item.data} ${item.hora}`
+            : (item.createdAt ? new Date(item.createdAt).toLocaleString('pt-BR') : '—');
+
+          tableRows.push([
             dataHora,
             item.nome || 'Anônimo',
             item.bairro || '—',
-            (item.classificacao || item.result?.classificacao || 'Não concluído').replace('_', ' '),
-            item.status || '—'
-          ];
-          tableRows.push(sessionData);
+            item.prioridade || (item.classificacao || '—').replace(/_/g, ' '),
+            item.unidadeIndicada || '—',
+            item.status || '—',
+          ]);
         });
 
         autoTable(doc, {
           head: [tableColumn],
           body: tableRows,
-          startY: 40,
+          startY: startY + 14,
         });
 
         doc.save('relatorio_triagens.pdf');
@@ -474,8 +605,14 @@ export default function MunicipioPage() {
         const a = document.createElement('a');
         a.href = dlUrl;
         a.download = 'relatorio.json';
+        document.body.appendChild(a);
         a.click();
+        a.remove();
+        URL.revokeObjectURL(dlUrl);
       }
+    } catch (e) {
+      console.error('Erro na exportação:', e);
+      alert('Erro de conexão ao exportar dados.');
     }
   };
 
@@ -562,6 +699,12 @@ export default function MunicipioPage() {
           </button>
           <button className={`sidebar-link light ${activeTab === 'healthUnits' ? 'active' : ''}`} onClick={() => setActiveTab('healthUnits')}>
             <Map size={20} /> Unidades de Saúde
+          </button>
+          <button className={`sidebar-link light ${activeTab === 'vigilancia' ? 'active' : ''}`} onClick={() => setActiveTab('vigilancia')}>
+            <Radar size={20} /> Vigilância & Mapa
+          </button>
+          <button className={`sidebar-link light ${activeTab === 'qrSources' ? 'active' : ''}`} onClick={() => setActiveTab('qrSources')}>
+            <QrCode size={20} /> Campanhas & QR
           </button>
           <button className={`sidebar-link light ${activeTab === 'workspaces' ? 'active' : ''}`} onClick={() => { setActiveTab('workspaces'); setActiveWorkspace(null); }}>
             <Settings size={20} /> Pastas de Fluxos
@@ -650,12 +793,69 @@ export default function MunicipioPage() {
             </div>
 
             <div className="data-card">
-              <div className="data-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span className="data-card-title">Últimas Triagens</span>
-                <span style={{ fontSize: '12px', color: '#6B7280' }}>
-                  Clique em qualquer linha ou no botão para ver a ficha completa
-                </span>
+              <div className="data-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                <div>
+                  <span className="data-card-title">Fila Nominal de Triagens</span>
+                  <span style={{ fontSize: '12px', color: '#6B7280', display: 'block' }}>
+                    Clique em qualquer linha para ver a ficha completa e registrar desfecho
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    placeholder="Buscar nome ou bairro..."
+                    value={queueSearch}
+                    onChange={e => { setQueueSearch(e.target.value); setQueuePage(1); }}
+                    style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid #D1D5DB', fontSize: 13 }}
+                  />
+                  <select
+                    value={queuePriority}
+                    onChange={e => { setQueuePriority(e.target.value); setQueuePage(1); }}
+                    style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid #D1D5DB', fontSize: 13 }}
+                  >
+                    <option value="todos">Todas Prioridades</option>
+                    <option value="NIVEL_3">Nível 3 (Alta)</option>
+                    <option value="NIVEL_2">Nível 2 (10d)</option>
+                    <option value="NIVEL_1">Nível 1 (30d)</option>
+                    <option value="NIVEL_0">Nível 0 / Educativo</option>
+                  </select>
+                  <select
+                    value={queueStatus}
+                    onChange={e => { setQueueStatus(e.target.value); setQueuePage(1); }}
+                    style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid #D1D5DB', fontSize: 13 }}
+                  >
+                    <option value="todos">Todos Status</option>
+                    <option value="finalizado">Finalizado</option>
+                    <option value="contactado">Contactado</option>
+                    <option value="compareceu">Compareceu</option>
+                    <option value="encerrado">Encerrado</option>
+                  </select>
+                </div>
               </div>
+              {(() => {
+                const q = queueSearch.trim().toLowerCase();
+                const filteredSessions = sessions.filter(s => {
+                  if (q) {
+                    const matchName = (s.nome || '').toLowerCase().includes(q);
+                    const matchBairro = (s.bairro || '').toLowerCase().includes(q);
+                    if (!matchName && !matchBairro) return false;
+                  }
+                  if (queuePriority !== 'todos') {
+                    const pri = s.result?.prioridade || '';
+                    if (queuePriority === 'NIVEL_0') {
+                      if (pri !== 'NIVEL_0' && pri !== 'EDUCATIVO') return false;
+                    } else if (pri !== queuePriority) {
+                      return false;
+                    }
+                  }
+                  if (queueStatus !== 'todos' && s.status !== queueStatus) return false;
+                  return true;
+                });
+                const totalPages = Math.max(1, Math.ceil(filteredSessions.length / QUEUE_PAGE_SIZE));
+                const safePage = Math.min(queuePage, totalPages);
+                const pageItems = filteredSessions.slice((safePage - 1) * QUEUE_PAGE_SIZE, safePage * QUEUE_PAGE_SIZE);
+                return (
+                  <>
               <table className="data-table">
                 <thead>
                   <tr>
@@ -669,10 +869,10 @@ export default function MunicipioPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {sessions.length === 0 ? (
-                    <tr><td colSpan={7} style={{ textAlign: 'center', color: '#9CA3AF', padding: 40 }}>Nenhuma triagem registrada.</td></tr>
+                  {pageItems.length === 0 ? (
+                    <tr><td colSpan={7} style={{ textAlign: 'center', color: '#9CA3AF', padding: 40 }}>Nenhuma triagem encontrada com os filtros atuais.</td></tr>
                   ) : (
-                    sessions.slice(0, 30).map(s => {
+                    pageItems.map(s => {
                       const deadline = getDeadlineStatus(s.createdAt, s.result?.prazoDias);
                       let parsedNec: string[] = [];
                       if (s.result?.necessidades) {
@@ -705,7 +905,7 @@ export default function MunicipioPage() {
                                 color: s.result.prioridade === 'NIVEL_3' ? '#991B1B' : s.result.prioridade === 'NIVEL_2' ? '#92400E' : s.result.prioridade === 'NIVEL_1' ? '#166534' : '#1E40AF',
                                 border: `1px solid ${s.result.prioridade === 'NIVEL_3' ? '#FCA5A5' : s.result.prioridade === 'NIVEL_2' ? '#FDE68A' : s.result.prioridade === 'NIVEL_1' ? '#BBF7D0' : '#BFDBFE'}`,
                               }}>
-                                {s.result.prioridade === 'NIVEL_3' ? '🚨 Nível 3 (Alta)' : s.result.prioridade === 'NIVEL_2' ? '⚠️ Nível 2 (10d)' : s.result.prioridade === 'NIVEL_1' ? '✅ Nível 1 (30d)' : '💡 Educativo'}
+                                {s.result.prioridade === 'NIVEL_3' ? '🚨 Nível 3 (Alta)' : s.result.prioridade === 'NIVEL_2' ? '⚠️ Nível 2 (10d)' : s.result.prioridade === 'NIVEL_1' ? '✅ Nível 1 (30d)' : '💡 Nível 0 (Educativo)'}
                               </span>
                               {deadline && (
                                 <span style={{ fontSize: 11, fontWeight: 700, color: deadline.color }}>
@@ -758,7 +958,7 @@ export default function MunicipioPage() {
                           </div>
                         </td>
                         <td>
-                          <span className={`badge ${s.status === 'finalizado' ? 'badge-green' : 'badge-gray'}`}>
+                          <span className={`badge ${s.status === 'compareceu' || s.status === 'encerrado' ? 'badge-green' : s.status === 'contactado' ? 'badge-ubs' : 'badge-gray'}`}>
                             {s.status}
                           </span>
                         </td>
@@ -791,6 +991,32 @@ export default function MunicipioPage() {
                   )}
                 </tbody>
               </table>
+              {filteredSessions.length > QUEUE_PAGE_SIZE && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', borderTop: '1px solid #E5E7EB', fontSize: 13 }}>
+                  <span style={{ color: '#6B7280' }}>
+                    Mostrando {(safePage - 1) * QUEUE_PAGE_SIZE + 1}–{Math.min(safePage * QUEUE_PAGE_SIZE, filteredSessions.length)} de {filteredSessions.length}
+                  </span>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      onClick={() => setQueuePage(p => Math.max(1, p - 1))}
+                      disabled={safePage <= 1}
+                      style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid #D1D5DB', background: '#fff', cursor: safePage <= 1 ? 'not-allowed' : 'pointer' }}
+                    >
+                      Anterior
+                    </button>
+                    <button
+                      onClick={() => setQueuePage(p => Math.min(totalPages, p + 1))}
+                      disabled={safePage >= totalPages}
+                      style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid #D1D5DB', background: '#fff', cursor: safePage >= totalPages ? 'not-allowed' : 'pointer' }}
+                    >
+                      Próxima
+                    </button>
+                  </div>
+                </div>
+              )}
+                  </>
+                );
+              })()}
             </div>
           </>
         ) : activeTab === 'workspaces' ? (
@@ -998,6 +1224,163 @@ export default function MunicipioPage() {
         ) : activeTab === 'healthUnits' ? (
           <div style={{ padding: 24, animation: 'fadeIn 0.3s ease-out' }}>
             <HealthUnitsManager />
+          </div>
+        ) : activeTab === 'vigilancia' ? (
+          <div style={{ padding: 24, animation: 'fadeIn 0.3s ease-out', display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div>
+              <h2 style={{ fontSize: 22, fontWeight: 700, margin: 0, color: '#111827' }}>Vigilância Epidemiológica & Clusters</h2>
+              <p style={{ color: '#6B7280', marginTop: 4, fontSize: 14 }}>
+                Distribuição geoespacial anonimizada (LGPD / Lei 14.289/2022) e detecção precoce de concentração de casos nos últimos 14 dias.
+              </p>
+            </div>
+
+            {vigilanciaData ? (
+              <>
+                {vigilanciaData.alertasCluster?.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {vigilanciaData.alertasCluster.map((al: any, i: number) => (
+                      <div key={i} style={{ background: al.severidade === 'ALTA' ? '#FEF2F2' : '#FFFBEB', border: `1.5px solid ${al.severidade === 'ALTA' ? '#FCA5A5' : '#FCD34D'}`, borderRadius: 12, padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <AlertCircle size={22} color={al.severidade === 'ALTA' ? '#DC2626' : '#D97706'} />
+                        <div>
+                          <strong style={{ fontSize: 14, color: '#111827', display: 'block' }}>Alerta de Cluster — {al.bairro}</strong>
+                          <span style={{ fontSize: 13, color: '#374151' }}>{al.mensagem}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="data-card" style={{ padding: 16 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+                    <strong style={{ fontSize: 15 }}>Mapa Territorial ({vigilanciaData.totalComGps} pontos com GPS de {vigilanciaData.totalAnalisado} triagens)</strong>
+                    <div style={{ display: 'flex', gap: 12, fontSize: 12 }}>
+                      <span style={{ color: '#DC2626', fontWeight: 700 }}>● Nível 3</span>
+                      <span style={{ color: '#D97706', fontWeight: 700 }}>● Nível 2</span>
+                      <span style={{ color: '#16A34A', fontWeight: 700 }}>● Nível 1</span>
+                      <span style={{ color: '#2563EB', fontWeight: 700 }}>● Nível 0</span>
+                    </div>
+                  </div>
+                  <VigilanceMap
+                    centerLat={vigilanciaData.center?.lat || -3.4533}
+                    centerLng={vigilanciaData.center?.lng || -44.8143}
+                    points={vigilanciaData.pontosMapa || []}
+                  />
+                </div>
+
+                <div className="data-card">
+                  <div className="data-card-header">
+                    <span className="data-card-title">Bairros / Localidades (Últimos 14 dias vs Total)</span>
+                  </div>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Bairro / Localidade</th>
+                        <th>Últimos 14 dias</th>
+                        <th>Nível 2/3 (14d)</th>
+                        <th>Nível 3 (14d)</th>
+                        <th>Total Histórico</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(vigilanciaData.bairros || []).map((b: any, i: number) => (
+                        <tr key={i}>
+                          <td style={{ fontWeight: 600 }}>{b.bairro}</td>
+                          <td>{b.ultimos14d}</td>
+                          <td style={{ fontWeight: 700, color: b.nivel2ou3_14d >= 3 ? '#DC2626' : '#374151' }}>{b.nivel2ou3_14d}</td>
+                          <td style={{ fontWeight: 700, color: '#991B1B' }}>{b.prioritarios14d}</td>
+                          <td>{b.total}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : (
+              <div style={{ padding: 40, textAlign: 'center', color: '#6B7280' }}>Carregando mapa de vigilância...</div>
+            )}
+          </div>
+        ) : activeTab === 'qrSources' ? (
+          <div style={{ padding: 24, animation: 'fadeIn 0.3s ease-out', display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div>
+              <h2 style={{ fontSize: 22, fontWeight: 700, margin: 0, color: '#111827' }}>Campanhas Territoriais & QR Codes</h2>
+              <p style={{ color: '#6B7280', marginTop: 4, fontSize: 14 }}>
+                Crie códigos rastreáveis para escolas, UBS, igrejas e agentes comunitários de saúde (ACS).
+              </p>
+            </div>
+
+            {user?.papel !== 'ti' && (user?.nivelAcesso ?? 0) >= 2 && (
+              <div style={{ background: '#fff', border: '1px solid #E5E7EB', borderRadius: 12, padding: 20, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                <div style={{ flex: 1, minWidth: 180 }}>
+                  <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Código (ex: ubs_centro)</label>
+                  <input
+                    type="text"
+                    value={newQrCodigo}
+                    onChange={e => setNewQrCodigo(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '_'))}
+                    placeholder="escola_matriz"
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid #D1D5DB' }}
+                  />
+                </div>
+                <div style={{ flex: 2, minWidth: 240 }}>
+                  <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Local / Campanha</label>
+                  <input
+                    type="text"
+                    value={newQrDesc}
+                    onChange={e => setNewQrDesc(e.target.value)}
+                    placeholder="Cartaz Escola Municipal Matriz"
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid #D1D5DB' }}
+                  />
+                </div>
+                <button
+                  onClick={createQrSource}
+                  style={{ background: primaryColor, color: '#fff', border: 'none', padding: '9px 18px', borderRadius: 8, cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}
+                >
+                  <Plus size={16} /> Gerar QR Code
+                </button>
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
+              {qrSources.map(qr => {
+                const origin = typeof window !== 'undefined' ? window.location.origin : '';
+                const targetUrl = `${origin}/${user?.municipio?.slug || 'arari'}/triagem?qr=${encodeURIComponent(qr.codigo)}`;
+                return (
+                  <div key={qr.id} style={{ background: '#fff', border: '1px solid #E5E7EB', borderRadius: 12, padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                      <div>
+                        <strong style={{ fontSize: 16, color: '#111827', display: 'block' }}>{qr.descricao}</strong>
+                        <code style={{ fontSize: 12, color: '#4B5563', background: '#F3F4F6', padding: '2px 6px', borderRadius: 4 }}>?qr={qr.codigo}</code>
+                      </div>
+                      {user?.papel !== 'ti' && (user?.nivelAcesso ?? 0) >= 3 && (
+                        <button onClick={() => deleteQrSource(qr.id)} style={{ background: '#FEF2F2', border: 'none', color: '#DC2626', padding: 6, borderRadius: 6, cursor: 'pointer' }} title="Excluir campanha">
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                      <div style={{ padding: 8, background: '#fff', border: '1px solid #E5E7EB', borderRadius: 8 }}>
+                        <QRCodeCanvas value={targetUrl} size={96} />
+                      </div>
+                      <div style={{ fontSize: 13, color: '#374151', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <span><strong>{qr.totalTriagens}</strong> triagens concluídas</span>
+                        <span style={{ color: '#DC2626' }}><strong>{qr.casosPrioritarios}</strong> casos Nível 3</span>
+                        <button
+                          onClick={() => handleCopyLink(targetUrl)}
+                          style={{ marginTop: 6, padding: '5px 10px', borderRadius: 6, border: '1px solid #D1D5DB', background: '#F9FAFB', cursor: 'pointer', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                        >
+                          <Copy size={13} /> Copiar Link
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              {qrSources.length === 0 && (
+                <div style={{ gridColumn: '1 / -1', padding: 40, textAlign: 'center', background: '#F9FAFB', borderRadius: 12, border: '1px dashed #D1D5DB', color: '#6B7280' }}>
+                  Nenhuma campanha QR cadastrada ainda.
+                </div>
+              )}
+            </div>
           </div>
         ) : null}
       </main>
@@ -1218,7 +1601,10 @@ export default function MunicipioPage() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px', flexWrap: 'wrap' }}>
                         <strong style={{ fontSize: '14px', color: '#15803D' }}>{selectedSession.whatsapp}</strong>
                         <a
-                          href={`https://wa.me/55${selectedSession.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(`Olá ${selectedSession.nome || ''}, somos da equipe de saúde do município referente à sua triagem preventiva realizada no sistema.`)}`}
+                          href={`https://wa.me/${(() => {
+                            const digits = selectedSession.whatsapp.replace(/\D/g, '');
+                            return digits.startsWith('55') && digits.length >= 12 ? digits : `55${digits}`;
+                          })()}?text=${encodeURIComponent(`Olá ${selectedSession.nome || ''}, somos da equipe de saúde do município referente ao seu atendimento preventivo.`)}`}
                           target="_blank"
                           rel="noopener noreferrer"
                           style={{
@@ -1287,7 +1673,7 @@ export default function MunicipioPage() {
                 {selectedSession.responses && selectedSession.responses.length > 0 ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     {selectedSession.responses.map((resp, idx) => {
-                      const { questionText, answerText } = formatResponseDisplay(resp.fieldId, resp.valor);
+                      const { questionText, answerText } = formatResponseDisplay(resp.fieldId, resp.valor, selectedSession.workspaceId);
                       return (
                         <div key={resp.id || idx} style={{
                           background: '#F8FAFC',
@@ -1349,33 +1735,49 @@ export default function MunicipioPage() {
 
             </div>
 
-            {/* Rodapé com Ações */}
+            {/* Rodapé com Ações e Controle de Desfecho */}
             <div style={{
               padding: '14px 24px',
               borderTop: '1px solid #E5E7EB',
               background: '#F9FAFB',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'space-between'
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 12
             }}>
-              <button
-                onClick={() => window.print()}
-                style={{
-                  background: '#fff',
-                  border: '1px solid #D1D5DB',
-                  color: '#374151',
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-              >
-                <Printer size={15} /> Imprimir Ficha
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: '#374151' }}>Desfecho:</label>
+                <select
+                  value={selectedSession.status}
+                  disabled={updatingStatusId === selectedSession.id || user?.papel === 'ti' || (user?.nivelAcesso ?? 0) < 2}
+                  onChange={e => handleUpdateStatus(selectedSession.id, e.target.value)}
+                  style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid #D1D5DB', fontSize: 13, fontWeight: 600 }}
+                >
+                  <option value="finalizado">Finalizado (Aguardando Contato)</option>
+                  <option value="contactado">Contactado pela Equipe</option>
+                  <option value="compareceu">Compareceu à Unidade</option>
+                  <option value="encerrado">Encerrado</option>
+                </select>
+                <button
+                  onClick={() => window.print()}
+                  style={{
+                    background: '#fff',
+                    border: '1px solid #D1D5DB',
+                    color: '#374151',
+                    padding: '8px 16px',
+                    borderRadius: '6px',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Printer size={15} /> Imprimir Ficha
+                </button>
+              </div>
 
               <button
                 onClick={() => setSelectedSession(null)}

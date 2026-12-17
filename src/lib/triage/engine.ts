@@ -83,12 +83,31 @@ export function evaluateV2(
   }
 
   // 4. Executa Camada 4: Consolidação de Necessidades e Falha Segura
+  const allRuleErrors = [...l1Result.ruleErrors, ...l2Result.ruleErrors, ...l3Result.ruleErrors];
+  const prioridadeAntesL4 = prioridadeBase;
   const l4Result = evaluateLayer4(input, prioridadeBase, allHits, catalog);
 
-  // Se a falha segura elevou a prioridade (INV-5: falha segura -> >= NIVEL_2)
-  if (l4Result.falhaSegura.ativa) {
+  let falhaSegura = l4Result.falhaSegura;
+  const necessidades = [...l4Result.necessidades];
+
+  if (allRuleErrors.length > 0) {
+    const priMinimaErro = catalog.falhaSegura?.prioridadeMinima || 'NIVEL_2';
+    prioridadeBase = maxPriority(l4Result.prioridadeFinal, priMinimaErro);
+    falhaSegura = {
+      ativa: true,
+      motivo: `Falha segura acionada por erro de avaliação (${allRuleErrors.join(', ')})`,
+    };
+    if (!necessidades.includes('AVALIACAO_DERMATONEUROLOGICA') && necessidades.length === 0) {
+      necessidades.push('AVALIACAO_DERMATONEUROLOGICA');
+    }
+    if (!l1Result.hasCriticalLock && (!motivoRegraId || prioridadeBase !== prioridadeAntesL4 || camadaDecisora === 3)) {
+      motivoDecisor = catalog.falhaSegura?.motivo || 'Alguma resposta importante ficou em dúvida';
+      motivoRegraId = 'FALHA_SEGURA_REGRA';
+    }
+  } else if (l4Result.falhaSegura.ativa) {
+    // Se a falha segura elevou a prioridade (INV-5: falha segura -> >= NIVEL_2)
     prioridadeBase = l4Result.prioridadeFinal;
-    if (!motivoRegraId || camadaDecisora === 3) {
+    if (!l1Result.hasCriticalLock && (prioridadeBase !== prioridadeAntesL4 || !motivoRegraId || camadaDecisora === 3)) {
       motivoDecisor = catalog.falhaSegura.motivo || 'Alguma resposta importante ficou em dúvida';
       motivoRegraId = 'FALHA_SEGURA_CRITICA';
     }
@@ -100,11 +119,11 @@ export function evaluateV2(
     prioridade: prioridadeBase,
     motivo: motivoDecisor,
     motivoRegraId,
-    necessidades: l4Result.necessidades,
+    necessidades,
     scoreOrdinal: l3Result.scoreOrdinal,
     camadaDecisora,
     regrasDisparadas: allHits,
-    falhaSegura: l4Result.falhaSegura,
+    falhaSegura,
     prazoDias,
     roteamento: null, // Preenchido no routing
     proveniencia: {

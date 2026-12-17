@@ -4,6 +4,12 @@ import { BENCHMARK_20_CASES } from './cases.fixture';
 import { evaluateCondition, RuleEngineError } from '../../ruleEngine';
 import { isPriorityAtLeast, PRIORITY_ORDER } from '../types';
 import { validateRuleCatalog } from '../catalog';
+import { normalize } from '../normalize';
+import { calculateDistanceKm, normalizeTextForMatch } from '../routing';
+import { encryptFieldSafe, decryptFieldSafe } from '../../crypto';
+import { checkRateLimit } from '../../rateLimit';
+import { resolveEngineMode } from '../mode';
+import { lintForbiddenTerms } from '../catalog';
 
 export function runTests(): { total: number; passed: number; failed: number; errors: string[] } {
   let passed = 0;
@@ -202,6 +208,229 @@ export function runTests(): { total: number; passed: number; failed: number; err
     }
   }
   assert(linterRejeitou, 'Linter de linguagem: Rejeitou motivo com termo proibido');
+
+  // ─────────────────────────────────────────────────────────
+  // 5. Testes E2E de Contrato Real (defaultFormConfig -> normalize -> evaluateV2)
+  // ─────────────────────────────────────────────────────────
+  console.log('🔗 Testando contrato real formulário -> normalize -> evaluateV2...');
+
+  // 5.1 Mancha com sensibilidade alterada (payload real do form) -> R1 + NIVEL_3
+  const formR1 = normalize({
+    municipalityId: 'arari',
+    responses: {
+      PERFIL_001: 'sintomas',
+      SINAIS_001: ['manchas'],
+      MANCHA_SENSIBILIDADE: 'sim',
+    },
+  });
+  const decFormR1 = evaluateV2(formR1, CATALOGO_HANSENIASE_V2);
+  assert(
+    decFormR1.prioridade === 'NIVEL_3' && decFormR1.regrasDisparadas.some(r => r.id === 'R1_PELE_SENSIBILIDADE'),
+    `E2E Form R1: Esperava NIVEL_3 + R1_PELE_SENSIBILIDADE, obteve ${decFormR1.prioridade}`
+  );
+
+  // 5.2 Ferida em local dormente -> R4 + NIVEL_3 + CURATIVO
+  const formR4 = normalize({
+    municipalityId: 'arari',
+    responses: {
+      PERFIL_001: 'sintomas',
+      SINAIS_001: ['feridas'],
+      FERIDA_LOCAL_DORMENTE: 'sim',
+    },
+  });
+  const decFormR4 = evaluateV2(formR4, CATALOGO_HANSENIASE_V2);
+  assert(
+    decFormR4.prioridade === 'NIVEL_3' &&
+      decFormR4.regrasDisparadas.some(r => r.id === 'R4_FERIDA_NEURAL') &&
+      decFormR4.necessidades.includes('CURATIVO'),
+    `E2E Form R4: Esperava NIVEL_3 + R4_FERIDA_NEURAL + CURATIVO, obteve ${decFormR4.prioridade}`
+  );
+
+  // 5.3 Sintoma neural progressivo em ambos membros -> R3 + NIVEL_3
+  const formR3 = normalize({
+    municipalityId: 'arari',
+    responses: {
+      PERFIL_001: 'sintomas',
+      SINAIS_001: ['dormencia'],
+      DORM_LOCAL: 'ambos',
+      DORM_PIORA: 'sim',
+    },
+  });
+  const decFormR3 = evaluateV2(formR3, CATALOGO_HANSENIASE_V2);
+  assert(
+    decFormR3.prioridade === 'NIVEL_3' && decFormR3.regrasDisparadas.some(r => r.id === 'R3_NEURAL_PROGRESSIVO'),
+    `E2E Form R3: Esperava NIVEL_3 + R3_NEURAL_PROGRESSIVO, obteve ${decFormR3.prioridade}`
+  );
+
+  // 5.4 Multi-sintoma (mancha normal + fraqueza + ferida dormente) -> R2 + R4 + NIVEL_3
+  const formMulti = normalize({
+    municipalityId: 'arari',
+    responses: {
+      PERFIL_001: 'sintomas',
+      SINAIS_001: ['manchas', 'fraqueza', 'feridas'],
+      MANCHA_SENSIBILIDADE: 'nao',
+      FRAQUEZA: 'sim',
+      FERIDA_LOCAL_DORMENTE: 'sim',
+    },
+  });
+  const decFormMulti = evaluateV2(formMulti, CATALOGO_HANSENIASE_V2);
+  assert(
+    decFormMulti.prioridade === 'NIVEL_3' &&
+      decFormMulti.regrasDisparadas.some(r => r.id === 'R2_MOTOR') &&
+      decFormMulti.regrasDisparadas.some(r => r.id === 'R4_FERIDA_NEURAL') &&
+      decFormMulti.necessidades.includes('REABILITACAO') &&
+      decFormMulti.necessidades.includes('CURATIVO'),
+    `E2E Form Multi-sintoma: Esperava NIVEL_3 + R2 + R4 + REABILITACAO + CURATIVO`
+  );
+
+  // 5.5 Ex-paciente com queixa ocular -> R6 + NIVEL_3 + AVALIACAO_OCULAR
+  const formR6 = normalize({
+    municipalityId: 'arari',
+    responses: {
+      PERFIL_001: 'ex_paciente',
+      EX_SITUACAO: 'conclui',
+      EX_PROBLEMA_OLHOS: 'sim',
+    },
+  });
+  const decFormR6 = evaluateV2(formR6, CATALOGO_HANSENIASE_V2);
+  assert(
+    decFormR6.prioridade === 'NIVEL_3' &&
+      decFormR6.regrasDisparadas.some(r => r.id === 'R6_OCULAR') &&
+      decFormR6.necessidades.includes('AVALIACAO_OCULAR'),
+    `E2E Form R6 Ocular: Esperava NIVEL_3 + R6_OCULAR + AVALIACAO_OCULAR`
+  );
+
+  // 5.6 Ex-paciente com dor/dormência nova -> R5 + NIVEL_3
+  const formR5 = normalize({
+    municipalityId: 'arari',
+    responses: {
+      PERFIL_001: 'ex_paciente',
+      EX_SITUACAO: 'conclui',
+      EX_PROBLEMA_NOVO: 'sim',
+    },
+  });
+  const decFormR5 = evaluateV2(formR5, CATALOGO_HANSENIASE_V2);
+  assert(
+    decFormR5.prioridade === 'NIVEL_3' && decFormR5.regrasDisparadas.some(r => r.id === 'R5_ACOMETIDA_NEURAL_NOVO'),
+    `E2E Form R5 Dor Nova: Esperava NIVEL_3 + R5_ACOMETIDA_NEURAL_NOVO`
+  );
+
+  // 5.7 Contato sintomático encaminhado a SIGNS -> R7 + NIVEL_3
+  const formR7 = normalize({
+    municipalityId: 'arari',
+    responses: {
+      PERFIL_001: 'contato',
+      CONTATO_RELEVANTE: 'sim',
+      CONTATO_TEM_SINTOMAS: 'sim',
+      SINAIS_001: ['manchas'],
+      MANCHA_SENSIBILIDADE: 'sim',
+    },
+  });
+  const decFormR7 = evaluateV2(formR7, CATALOGO_HANSENIASE_V2);
+  assert(
+    decFormR7.prioridade === 'NIVEL_3' && decFormR7.regrasDisparadas.some(r => r.id === 'R7_CONTATO_SINTOMATICO'),
+    `E2E Form R7 Contato Sintomático: Esperava NIVEL_3 + R7_CONTATO_SINTOMATICO`
+  );
+
+  // 5.8 Alteração facial -> C2_SINAIS_AVANCADOS + NIVEL_2
+  const formFace = normalize({
+    municipalityId: 'arari',
+    responses: {
+      PERFIL_001: 'sintomas',
+      SINAIS_001: ['sinais_face'],
+      FACE_SINAIS: ['carocos_orelhas'],
+    },
+  });
+  const decFormFace = evaluateV2(formFace, CATALOGO_HANSENIASE_V2);
+  assert(
+    decFormFace.prioridade === 'NIVEL_2' && decFormFace.regrasDisparadas.some(r => r.id === 'C2_SINAIS_AVANCADOS'),
+    `E2E Form Face: Esperava NIVEL_2 + C2_SINAIS_AVANCADOS`
+  );
+
+  // 5.9 INV-1 sob falha de regra na Camada 2: NUNCA rebaixa NIVEL_3 de Camada 1
+  const catalogComErroC2 = JSON.parse(JSON.stringify(CATALOGO_HANSENIASE_V2));
+  catalogComErroC2.camada2[0].condicao = 'funcaoInvalida("X")';
+  const decInv1ErroC2 = evaluateV2(formR1, catalogComErroC2);
+  assert(
+    decInv1ErroC2.prioridade === 'NIVEL_3' && decInv1ErroC2.falhaSegura.ativa === true,
+    `INV-1 sob erro C2: Esperava NIVEL_3 mantido + falhaSegura ativa, obteve ${decInv1ErroC2.prioridade}`
+  );
+
+  // 5.10 Hardening do Parser: lixo no alfabeto seguro deve ser rejeitado
+  for (const malformed of ['hasVal("A","b") |', 'true salt']) {
+    let blockedMalformed = false;
+    try {
+      evaluateCondition(malformed, { responses: {}, profile: 'SUSPEITO', faixaEtaria: null, ordinals: {} });
+    } catch (e: any) {
+      if (e instanceof RuleEngineError && e.code === 'EXPR_NAO_SANITIZADA') {
+        blockedMalformed = true;
+      }
+    }
+    assert(blockedMalformed, `Parser hardening: Expressão malformada rejeitada (${malformed})`);
+  }
+
+  // ─────────────────────────────────────────────────────────
+  // 6. Testes de Onda 1 (Crypto AES-GCM, RateLimit, Routing)
+  // ─────────────────────────────────────────────────────────
+  console.log('🔐 Testando Criptografia AES-GCM, RateLimit e Roteamento...');
+
+  // 6.1 Roundtrip AES-256-GCM + retrocompatibilidade texto claro
+  const plainPII = 'Maria da Silva (98) 98888-7777';
+  const cipherPII = encryptFieldSafe(plainPII);
+  assert(
+    Boolean(cipherPII && cipherPII !== plainPII && cipherPII.split(':').length === 3),
+    'Crypto AES-GCM: Criptografou PII no formato iv:tag:cipher'
+  );
+  assert(
+    decryptFieldSafe(cipherPII) === plainPII,
+    'Crypto AES-GCM: Descriptografou PII exatamente igual ao original'
+  );
+  assert(
+    decryptFieldSafe('Texto Legado Sem Criptografia') === 'Texto Legado Sem Criptografia',
+    'Crypto AES-GCM: Mantém retrocompatibilidade com registros legados em plaintext'
+  );
+
+  // 6.2 RateLimit: chaves com janelas distintas
+  const rlA = checkRateLimit('test-15m:ip1', { limit: 2, windowMs: 15 * 60 * 1000 });
+  const rlB = checkRateLimit('test-1m:ip1', { limit: 1, windowMs: 60 * 1000 });
+  assert(rlA.success && rlB.success, 'RateLimit: Chaves distintas operam independentemente');
+
+  // 6.3 Routing helpers: normalização NFD e Haversine seguro
+  assert(
+    normalizeTextForMatch('São Cristóvão') === 'sao cristovao',
+    'Routing: Normalização de bairro remove acentos e espaços'
+  );
+  const distZero = calculateDistanceKm(-3.4564, -44.7891, -3.4564, -44.7891);
+  assert(!isNaN(distZero) && distZero === 0, 'Routing: Haversine para mesmo ponto retorna 0 sem NaN');
+
+  // ─────────────────────────────────────────────────────────
+  // 7. Testes de Onda 3 (Shadow Mode, Linter sem acento, Catálogo C2)
+  // ─────────────────────────────────────────────────────────
+  assert(
+    resolveEngineMode({ patologia: 'hanseniase', workspace: 'shadow', municipality: 'v2' }) === 'shadow',
+    'Mode: Shadow mode preservado quando configurado no workspace'
+  );
+  assert(
+    resolveEngineMode({ patologia: 'dengue', workspace: 'v2', municipality: 'v2' }) === 'v1',
+    'Mode: Dengue permanece travada em v1'
+  );
+  assert(
+    resolveEngineMode({ killSwitch: 'v1', patologia: 'hanseniase', workspace: 'v2', municipality: 'v2' }) === 'v1',
+    'Mode: Kill-switch v1 vence tudo'
+  );
+  assert(
+    !lintForbiddenTerms('Possivel diagnostico positivo').valid,
+    'Linter: Bloqueia termos proibidos mesmo sem acentuação ("diagnostico")'
+  );
+  let rejeitouErroC2 = false;
+  try {
+    const catInvalidoC2 = JSON.parse(JSON.stringify(CATALOGO_HANSENIASE_V2));
+    catInvalidoC2.camada2[0].condicao = 'hasVal("A","b") &&';
+    validateRuleCatalog(catInvalidoC2);
+  } catch {
+    rejeitouErroC2 = true;
+  }
+  assert(rejeitouErroC2, 'Catálogo: validateRuleCatalog rejeita erro de sintaxe na Camada 2');
 
   const total = passed + failed;
   console.log(`\n🏁 Resultado: ${passed}/${total} asserções passaram com sucesso.`);

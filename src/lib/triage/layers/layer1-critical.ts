@@ -4,6 +4,7 @@ import { evaluateCondition } from '../../ruleEngine';
 export interface Layer1Result {
   hasCriticalLock: boolean;
   hits: RuleHit[];
+  ruleErrors: string[];
 }
 
 /**
@@ -15,6 +16,7 @@ export function evaluateLayer1(
   catalog: RuleCatalog
 ): Layer1Result {
   const hits: RuleHit[] = [];
+  const ruleErrors: string[] = [];
 
   const ctx = {
     responses: input.responses,
@@ -37,13 +39,15 @@ export function evaluateLayer1(
         });
       }
     } catch (err) {
-      console.error(`[Layer 1 Error] Falha ao avaliar regra ${rule.id}:`, err);
-      throw err;
+      const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+      console.error(`[Layer 1 Error] Falha ao avaliar regra ${rule.id}:`, msg);
+      ruleErrors.push(`camada1:${rule.id}`);
     }
   }
 
   return {
     hasCriticalLock: hits.length > 0,
     hits,
+    ruleErrors,
   };
 }

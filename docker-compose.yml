@@ -24,6 +24,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
 
   epidemiosaas-web:
     build:
@@ -41,6 +45,9 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - JWT_SECRET=${JWT_SECRET:?Variavel JWT_SECRET obrigatoria}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:?Variavel ENCRYPTION_KEY obrigatoria}
+      - INITIAL_ADMIN_PASSWORD=${INITIAL_ADMIN_PASSWORD:-}
+      - INITIAL_GESTOR_PASSWORD=${INITIAL_GESTOR_PASSWORD:-}
       - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:?Variavel NEXT_PUBLIC_API_URL obrigatoria}
       - WHATSAPP_ENABLED=${WHATSAPP_ENABLED:-false}
       - EVOLUTION_API_URL=${EVOLUTION_API_URL:-}
@@ -52,6 +59,10 @@ services:
       - SMTP_PASS=${SMTP_PASS:-}
     networks:
       - epidemio_net
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1024m
+    cpus: 1.5
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/health"]
       interval: 30s

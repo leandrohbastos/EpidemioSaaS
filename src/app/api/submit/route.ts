@@ -7,10 +7,11 @@ import { normalize } from '@/lib/triage/normalize';
 import { getWorkspaceRuleCatalog } from '@/lib/triage/catalog';
 import { evaluateV2 } from '@/lib/triage/engine';
 import { runShadowSafely } from '@/lib/triage/shadow';
-import { resolveService, calculateDistanceKm } from '@/lib/triage/routing';
+import { resolveService, calculateDistanceKm, normalizeTextForMatch } from '@/lib/triage/routing';
 import { enqueueWhatsAppMessage } from '@/lib/queue/outbox';
 import { PRIORITY_MESSAGES, NEED_DESCRIPTIONS_PATIENT } from '@/lib/triage/messages';
 import { TriagePriority, maxPriority } from '@/lib/triage/types';
+import { encryptFieldSafe } from '@/lib/crypto';
 
 // Mapeador de compatibilidade v2 -> v1 para campos legados
 function mapV2ToLegacy(pri: TriagePriority): string {
@@ -50,6 +51,7 @@ export async function POST(request: Request) {
       nome,
       whatsapp,
       aceitouLGPD,
+      aceitaWhatsApp,
       bairro,
       pontoReferencia,
       latitude,
@@ -61,12 +63,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'ID do município é obrigatório.' }, { status: 400 });
     }
 
-    if (!aceitouLGPD) {
-      return NextResponse.json({ error: 'Consentimento LGPD é obrigatório para processamento.' }, { status: 400 });
+    if (aceitouLGPD !== true) {
+      return NextResponse.json({ error: 'Consentimento LGPD explícito é obrigatório para processamento.' }, { status: 400 });
     }
 
-    if (!responses || typeof responses !== 'object') {
+    if (!responses || typeof responses !== 'object' || Array.isArray(responses)) {
       return NextResponse.json({ error: 'Respostas são obrigatórias.' }, { status: 400 });
+    }
+
+    if (Object.keys(responses).length > 150) {
+      return NextResponse.json({ error: 'Quantidade de campos excede o limite permitido.' }, { status: 400 });
     }
 
     // 2. Busca Município e Workspace
@@ -84,6 +90,10 @@ export async function POST(request: Request) {
 
     if (!municipality) {
       return NextResponse.json({ error: 'Município não encontrado.' }, { status: 404 });
+    }
+
+    if (!municipality.ativo) {
+      return NextResponse.json({ error: 'Portal municipal temporariamente desativado.' }, { status: 403 });
     }
 
     const realMunicipalityId = municipality.id;
@@ -174,7 +184,9 @@ export async function POST(request: Request) {
               legacyRulesApplied.push(rule.id);
             }
           }
-        } catch {}
+        } catch (err) {
+          console.error(`[Engine v1 Rule Error] Regra ${rule?.id || 'desconhecida'}:`, err);
+        }
       });
 
       if (legacyScore >= 9) legacyClassification = 'PRIORIDADE_AVALIACAO';
@@ -182,9 +194,16 @@ export async function POST(request: Request) {
       else if (legacyScore >= 3) legacyClassification = 'ATENCAO';
 
       if (classificationOverride) {
+        const normalizedOverride =
+          classificationOverride === 'NIVEL_3' ||
+          classificationOverride === 'NIVEL_2' ||
+          classificationOverride === 'NIVEL_1' ||
+          classificationOverride === 'NIVEL_0'
+            ? mapV2ToLegacy(classificationOverride as TriagePriority)
+            : classificationOverride;
         const levels = ['INFORMATIVO', 'ATENCAO', 'PROCURAR_UBS', 'PRIORIDADE_AVALIACAO'];
-        if (levels.indexOf(classificationOverride) > levels.indexOf(legacyClassification)) {
-          legacyClassification = classificationOverride;
+        if (levels.indexOf(normalizedOverride) > levels.indexOf(legacyClassification)) {
+          legacyClassification = normalizedOverride;
         }
       }
     }
@@ -237,6 +256,7 @@ export async function POST(request: Request) {
       lng: !isNaN(numLng) ? numLng : null,
       bairro: typeof bairro === 'string' ? bairro : null,
       routingConfig: municipality.configRoteamento,
+      units: municipality.healthUnits,
     };
 
     let routingResult: any = null;
@@ -260,12 +280,14 @@ export async function POST(request: Request) {
       });
 
       if (!closestUnitObj && bairro && typeof bairro === 'string') {
-        const normBairro = bairro.toLowerCase().trim();
-        closestUnitObj = municipality.healthUnits.find(u => u.bairro?.toLowerCase().trim() === normBairro) || null;
+        const normBairro = normalizeTextForMatch(bairro);
+        closestUnitObj = municipality.healthUnits.find(u => normalizeTextForMatch(u.bairro) === normBairro) || null;
       }
 
       if (!closestUnitObj && municipality.healthUnits.length > 0) {
-        closestUnitObj = municipality.healthUnits.find(u => u.tipo.toLowerCase() === 'referência') || municipality.healthUnits[0];
+        closestUnitObj =
+          municipality.healthUnits.find(u => normalizeTextForMatch(u.tipo).includes('referencia')) ||
+          municipality.healthUnits[0];
       }
     }
 
@@ -290,74 +312,103 @@ export async function POST(request: Request) {
       ? routingResult.unidadeNome
       : (closestUnitObj ? closestUnitObj.nome : 'Unidade de Atendimento');
 
-    // 8. Transação ACID no PostgreSQL via Prisma
+    // 8. Transação ACID no PostgreSQL via Prisma (Sessão + Respostas + Resultado + Funil + Outbox)
     const answeredFields = Object.keys(responses);
-    const session = await prisma.responseSession.create({
-      data: {
-        municipalityId: realMunicipalityId,
-        workspaceId: workspace?.id || null,
-        qrSourceId: typeof qrSourceId === 'string' ? qrSourceId : null,
-        status: 'finalizado',
-        ultimaTela: 'RESULT',
-        perfil: input.profile,
-        nome: sanitizedNome,
-        whatsapp: sanitizedWhatsapp,
-        aceitouLGPD: true,
-        lgpdAceitoEm: new Date(),
-        bairro: sanitizedBairro,
-        pontoReferencia: sanitizedPontoRef,
-        latitude: !isNaN(numLat) ? numLat : null,
-        longitude: !isNaN(numLng) ? numLng : null,
-        responses: {
-          create: answeredFields.map(fid => ({
-            fieldId: fid.substring(0, 50),
-            valor: JSON.stringify(responses[fid]),
-          })),
-        },
-        result: {
-          create: {
-            // Campos de compatibilidade v1
-            score: oficialScore,
-            classificacao: oficialClassificacao,
-            alertas: JSON.stringify(oficialAlertas),
-            regrasAplicadas: JSON.stringify(
-              isV2Official
-                ? v2Decision.regrasDisparadas.map((r: any) => r.id)
-                : legacyRulesApplied
-            ),
-            unidadeIndicada: oficialUnidadeNome,
+    const ehPrioritario = isV2Official
+      ? v2Decision.prioridade === 'NIVEL_3'
+      : legacyClassification === 'PRIORIDADE_AVALIACAO';
 
-            // Campos Motor v2
-            prioridade: isV2Official ? v2Decision.prioridade : null,
-            motivo: isV2Official ? v2Decision.motivo : null,
-            motivoRegraId: isV2Official ? v2Decision.motivoRegraId : null,
-            necessidades: isV2Official ? v2Decision.necessidades : [],
-            scoreOrdinal: isV2Official ? v2Decision.scoreOrdinal : null,
-            camadaDecisora: isV2Official ? v2Decision.camadaDecisora : null,
-            servicoTipo: isV2Official ? routingResult.servicoTipo : null,
-            servicoUnitId: isV2Official ? routingResult.unidadeId : closestUnitObj?.id || null,
-            usouFallback: isV2Official ? routingResult.usouFallback : false,
-            motivoFallback: isV2Official ? routingResult.motivoFallback : null,
-            falhaSeguraAtiva: isV2Official ? v2Decision.falhaSegura.ativa : false,
-            falhaSeguraMotivo: isV2Official ? v2Decision.falhaSegura.motivo : null,
-            prazoDias: isV2Official ? v2Decision.prazoDias : null,
-            motorVersao: motorModo,
-            versaoQuestionario: workspace?.versaoQuestionario || '1.0.0',
-            versaoCatalogo: catalog.versao,
-            regrasDisparadas: isV2Official ? v2Decision.regrasDisparadas : null,
+    const session = await prisma.$transaction(async (tx) => {
+      const created = await tx.responseSession.create({
+        data: {
+          municipalityId: realMunicipalityId,
+          workspaceId: workspace?.id || null,
+          qrSourceId: typeof qrSourceId === 'string' ? qrSourceId.substring(0, 64) : null,
+          status: 'finalizado',
+          ultimaTela: 'RESULT',
+          perfil: input.profile,
+          nome: encryptFieldSafe(sanitizedNome),
+          whatsapp: encryptFieldSafe(sanitizedWhatsapp),
+          aceitouLGPD: true,
+          lgpdAceitoEm: new Date(),
+          bairro: encryptFieldSafe(sanitizedBairro),
+          pontoReferencia: encryptFieldSafe(sanitizedPontoRef),
+          latitude: !isNaN(numLat) ? numLat : null,
+          longitude: !isNaN(numLng) ? numLng : null,
+          responses: {
+            create: answeredFields.map(fid => ({
+              fieldId: fid.substring(0, 50),
+              valor: JSON.stringify(responses[fid]),
+            })),
+          },
+          result: {
+            create: {
+              // Campos de compatibilidade v1
+              score: oficialScore,
+              classificacao: oficialClassificacao,
+              alertas: JSON.stringify(oficialAlertas),
+              regrasAplicadas: JSON.stringify(
+                isV2Official
+                  ? v2Decision.regrasDisparadas.map((r: any) => r.id)
+                  : legacyRulesApplied
+              ),
+              unidadeIndicada: oficialUnidadeNome,
+
+              // Campos Motor v2
+              prioridade: isV2Official ? v2Decision.prioridade : null,
+              motivo: isV2Official ? v2Decision.motivo : null,
+              motivoRegraId: isV2Official ? v2Decision.motivoRegraId : null,
+              necessidades: isV2Official ? v2Decision.necessidades : [],
+              scoreOrdinal: isV2Official ? v2Decision.scoreOrdinal : null,
+              camadaDecisora: isV2Official ? v2Decision.camadaDecisora : null,
+              servicoTipo: isV2Official ? routingResult.servicoTipo : null,
+              servicoUnitId: isV2Official ? routingResult.unidadeId : closestUnitObj?.id || null,
+              usouFallback: isV2Official ? routingResult.usouFallback : false,
+              motivoFallback: isV2Official ? routingResult.motivoFallback : null,
+              falhaSeguraAtiva: isV2Official ? v2Decision.falhaSegura.ativa : false,
+              falhaSeguraMotivo: isV2Official ? v2Decision.falhaSegura.motivo : null,
+              prazoDias: isV2Official ? v2Decision.prazoDias : null,
+              motorVersao: motorModo,
+              versaoQuestionario: workspace?.versaoQuestionario || '1.0.0',
+              versaoCatalogo: catalog.versao,
+              regrasDisparadas: isV2Official ? v2Decision.regrasDisparadas : null,
+            },
+          },
+          funnelEvents: {
+            create: [
+              { evento: 'accept_consent', tela: 'PRIVACY' },
+              { evento: 'choose_location', tela: 'LOCATION' },
+              { evento: 'view_result', tela: 'RESULT' },
+            ],
           },
         },
-        funnelEvents: {
-          create: [
-            { evento: 'accept_consent', tela: 'PRIVACY' },
-            { evento: 'choose_location', tela: 'LOCATION' },
-            { evento: 'view_result', tela: 'RESULT' },
-          ],
+        include: {
+          result: true,
         },
-      },
-      include: {
-        result: true,
-      },
+      });
+
+      if (ehPrioritario && sanitizedWhatsapp && aceitaWhatsApp === true) {
+        const msgTexto = [
+          `ORIENTAÇÃO DE SAÚDE — ${municipality.nome}`,
+          ``,
+          `Olá! Sua avaliação preventiva no portal de saúde municipal foi registrada.`,
+          oficialUnidadeNome ? `Unidade recomendada: ${oficialUnidadeNome}` : '',
+          `Recomendamos comparecer à unidade de saúde indicada para atendimento pela equipe.`,
+          `Mensagem automática da Secretaria Municipal de Saúde de ${municipality.nome}.`,
+        ].filter(Boolean).join('\n');
+
+        await enqueueWhatsAppMessage(
+          {
+            municipalityId: realMunicipalityId,
+            sessionId: created.id,
+            telefone: sanitizedWhatsapp,
+            mensagem: msgTexto,
+          },
+          tx
+        );
+      }
+
+      return created;
     });
 
     // 9. Persistência da Shadow Run (se executado em modo shadow)
@@ -392,30 +443,6 @@ export async function POST(request: Request) {
           versaoCatalogo: catalog.versao,
         },
       }).catch(err => console.error('[Shadow Run DB Save Error]:', err));
-    }
-
-    // 10. Enfileiramento seguro de WhatsApp (Fase 11 Outbox assíncrono)
-    const ehPrioritario = isV2Official
-      ? v2Decision.prioridade === 'NIVEL_3'
-      : legacyClassification === 'PRIORIDADE_AVALIACAO';
-
-    if (ehPrioritario && sanitizedWhatsapp) {
-      const msgTexto = [
-        `🚨 *ORIENTAÇÃO DE SAÚDE - ${municipality.nome}* 🚨`,
-        ``,
-        `Olá, ${sanitizedNome || 'cidadão(ã)'}! Registramos o preenchimento do seu autoexame de pele e nervos.`,
-        `Identificamos sinais que merecem avaliação com brevidade pela equipe de saúde.`,
-        oficialUnidadeNome ? `🏥 *Unidade indicada:* ${oficialUnidadeNome}` : '',
-        `Recomendamos comparecer à unidade para avaliação clínica com um profissional.`,
-        `_Mensagem automática institucional do município de ${municipality.nome}._`,
-      ].filter(Boolean).join('\n');
-
-      await enqueueWhatsAppMessage({
-        municipalityId: realMunicipalityId,
-        sessionId: session.id,
-        telefone: sanitizedWhatsapp,
-        mensagem: msgTexto,
-      });
     }
 
     // 11. Montagem da resposta pública de alta segurança para o cidadão

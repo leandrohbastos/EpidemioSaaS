@@ -19,13 +19,15 @@ interface WhatsAppConfig {
   instanceName: string;
 }
 
-const config: WhatsAppConfig = {
-  enabled: process.env.WHATSAPP_ENABLED === 'true',
-  provider: (process.env.WHATSAPP_PROVIDER as 'evolution' | 'mock') || 'mock',
-  apiUrl: process.env.EVOLUTION_API_URL || 'http://localhost:8080',
-  apiKey: process.env.EVOLUTION_API_KEY || '',
-  instanceName: process.env.EVOLUTION_INSTANCE || 'desmanchar',
-};
+function getWhatsAppConfig(): WhatsAppConfig {
+  return {
+    enabled: process.env.WHATSAPP_ENABLED === 'true',
+    provider: (process.env.WHATSAPP_PROVIDER as 'evolution' | 'mock') || 'mock',
+    apiUrl: process.env.EVOLUTION_API_URL || 'http://localhost:8080',
+    apiKey: process.env.EVOLUTION_API_KEY || '',
+    instanceName: process.env.EVOLUTION_INSTANCE || 'desmanchar',
+  };
+}
 
 /**
  * Formata número de telefone para o padrão DDI + DDD + Número sem caracteres especiais
@@ -43,8 +45,10 @@ export function formatPhoneNumber(phone: string): string {
  * Envia mensagem de texto via WhatsApp (Evolution API)
  */
 export async function sendWhatsAppMessage(to: string, message: string): Promise<{ success: boolean; error?: string }> {
+  const config = getWhatsAppConfig();
+
   if (!config.enabled) {
-    console.log(`[WhatsApp Mock] Notificação desativada. Para: ${to} | Mensagem: ${message}`);
+    console.log('[WhatsApp Mock] Notificação desativada; envio suprimido.');
     return { success: true };
   }
 
@@ -52,8 +56,9 @@ export async function sendWhatsAppMessage(to: string, message: string): Promise<
 
   if (config.provider === 'evolution') {
     try {
-      const endpoint = `${config.apiUrl.replace(/\/+$/, '')}/message/sendText/${config.instanceName}`;
-      
+      const encodedInstance = encodeURIComponent(config.instanceName);
+      const endpoint = `${config.apiUrl.replace(/\/+$/, '')}/message/sendText/${encodedInstance}`;
+
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -65,19 +70,21 @@ export async function sendWhatsAppMessage(to: string, message: string): Promise<
           text: message,
           delay: 1200,
         } as EvolutionSendTextPayload),
+        signal: AbortSignal.timeout(10000),
       });
 
       if (!res.ok) {
-        const errorText = await res.text();
-        console.error(`[WhatsApp Evolution Error] Status: ${res.status} - ${errorText}`);
-        return { success: false, error: errorText };
+        const errorText = (await res.text().catch(() => '')).substring(0, 200);
+        console.error(`[WhatsApp Evolution Error] Status: ${res.status}`);
+        return { success: false, error: `HTTP ${res.status}${errorText ? `: ${errorText}` : ''}` };
       }
 
-      const data = await res.json();
+      await res.json().catch(() => null);
       return { success: true };
-    } catch (err: any) {
-      console.error('[WhatsApp Evolution Exception]:', err.message);
-      return { success: false, error: err.message };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+      console.error('[WhatsApp Evolution Exception]:', msg);
+      return { success: false, error: msg };
     }
   }
 

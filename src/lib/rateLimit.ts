@@ -5,25 +5,39 @@
 
 interface RateLimitRecord {
   timestamps: number[];
+  expiresAt: number;
 }
 
 const rateLimitStore = new Map<string, RateLimitRecord>();
 
-// Limpeza periódica de memória a cada 5 minutos
+// Limpeza periódica de memória a cada 5 minutos e teto máximo anti-OOM
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
+const MAX_STORE_ENTRIES = 10000;
 let lastCleanup = Date.now();
 
-function cleanupExpired(windowMs: number) {
-  const now = Date.now();
-  if (now - lastCleanup < CLEANUP_INTERVAL_MS) return;
+function cleanupExpired(now: number) {
+  if (now - lastCleanup < CLEANUP_INTERVAL_MS && rateLimitStore.size < MAX_STORE_ENTRIES) {
+    return;
+  }
   lastCleanup = now;
 
   rateLimitStore.forEach((record, key) => {
-    record.timestamps = record.timestamps.filter(ts => now - ts < windowMs);
-    if (record.timestamps.length === 0) {
+    if (record.expiresAt <= now || record.timestamps.length === 0) {
       rateLimitStore.delete(key);
     }
   });
+
+  // Se ainda exceder o teto após expiração, remove os mais antigos (FIFO)
+  if (rateLimitStore.size >= MAX_STORE_ENTRIES) {
+    const excess = rateLimitStore.size - Math.floor(MAX_STORE_ENTRIES * 0.8);
+    let removed = 0;
+    const keys = Array.from(rateLimitStore.keys());
+    for (const k of keys) {
+      if (removed >= excess) break;
+      rateLimitStore.delete(k);
+      removed++;
+    }
+  }
 }
 
 export interface RateLimitOptions {
@@ -58,16 +72,17 @@ export function getClientIp(request: Request): string {
  */
 export function checkRateLimit(key: string, options: RateLimitOptions): RateLimitResult {
   const now = Date.now();
-  cleanupExpired(options.windowMs);
+  cleanupExpired(now);
 
   let record = rateLimitStore.get(key);
   if (!record) {
-    record = { timestamps: [] };
+    record = { timestamps: [], expiresAt: now + options.windowMs };
     rateLimitStore.set(key, record);
   }
 
-  // Manter apenas timestamps dentro da janela atual
+  // Manter apenas timestamps dentro da janela específica desta chave
   record.timestamps = record.timestamps.filter(ts => now - ts < options.windowMs);
+  record.expiresAt = now + options.windowMs;
 
   if (record.timestamps.length >= options.limit) {
     const oldestTimestamp = record.timestamps[0];

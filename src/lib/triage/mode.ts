@@ -28,9 +28,9 @@ export function resolveEngineMode(ctx: ResolveEngineModeContext): EngineMode {
     return 'v1';
   }
 
-  // 3. Flag do workspace vence a do município; se for hanseníase e estiver em shadow/v1 padrão, promove oficialmente para v2
+  // 3. Flag do workspace vence a do município; preserva 'shadow' quando configurado
   const resolved = ctx.workspace ?? ctx.municipality;
-  if (!resolved || resolved === 'shadow') {
+  if (!resolved) {
     return 'v2';
   }
   return resolved;

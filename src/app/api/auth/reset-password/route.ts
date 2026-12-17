@@ -46,38 +46,35 @@ export async function POST(request: Request) {
       );
     }
 
-    // 3. Hashing do token recebido para buscar no banco
+    // 3. Hashing do token recebido para buscar e invalidar atomicamente no banco (anti-TOCTOU)
     const hashedToken = hashToken(token.trim());
-
-    const user = await prisma.adminUser.findFirst({
-      where: {
-        resetToken: hashedToken,
-        resetTokenExpires: {
-          gt: new Date(), // Não expirado
-        },
-      },
-    });
-
-    if (!user) {
-      return NextResponse.json(
-        { error: "Token inválido, expirado ou já utilizado." },
-        { status: 400 }
-      );
-    }
 
     // 4. Hash seguro da nova senha com bcrypt (fator de custo 12)
     const salt = await bcrypt.genSalt(12);
     const passwordHash = await bcrypt.hash(newPassword, salt);
 
-    // 5. Invalida o token imediatamente e salva nova senha
-    await prisma.adminUser.update({
-      where: { id: user.id },
+    // 5. Consome o token atomicamente, salva nova senha e incrementa tokenVersion (revoga JWTs antigos)
+    const updated = await prisma.adminUser.updateMany({
+      where: {
+        resetToken: hashedToken,
+        resetTokenExpires: {
+          gt: new Date(),
+        },
+      },
       data: {
         passwordHash,
         resetToken: null,
         resetTokenExpires: null,
+        tokenVersion: { increment: 1 },
       },
     });
+
+    if (updated.count === 0) {
+      return NextResponse.json(
+        { error: "Token inválido, expirado ou já utilizado." },
+        { status: 400 }
+      );
+    }
 
     return NextResponse.json({ message: "Senha redefinida com sucesso!" });
 

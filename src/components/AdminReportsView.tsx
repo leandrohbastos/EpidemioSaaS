@@ -59,6 +59,7 @@ export default function AdminReportsView({ token, municipalities }: { token: str
         document.body.appendChild(a);
         a.click();
         a.remove();
+        window.URL.revokeObjectURL(downloadUrl);
       } else {
         alert('Erro ao exportar dados.');
       }
