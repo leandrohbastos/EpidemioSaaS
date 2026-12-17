@@ -34,10 +34,10 @@ ENV NODE_OPTIONS="--max-old-space-size=2048"
 RUN npm run build
 
 # ============================================================
-# Stage 3: Runner (imagem final hardened não-root)
+# Stage 3: Runner (Next.js não-root + PostgreSQL embutido opcional seguro)
 # ============================================================
 FROM node:20-alpine AS runner
-RUN for i in 1 2 3; do apk add --no-cache openssl && exit 0; sleep 3; done; exit 1
+RUN for i in 1 2 3; do apk add --no-cache openssl postgresql postgresql-contrib su-exec && exit 0; sleep 3; done; exit 1
 WORKDIR /app
 
 ENV NODE_ENV=production
@@ -58,11 +58,11 @@ COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
 COPY --from=builder /app/node_modules/.bin ./node_modules/.bin
 
-# Script de entrada seguro (PostgreSQL externo via docker-compose)
+# Script de entrada (suporta DATABASE_URL externa ou PostgreSQL embutido em 127.0.0.1)
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod +x /app/docker-entrypoint.sh && chown -R nextjs:nodejs /app
 
-USER nextjs
+VOLUME ["/var/lib/postgresql/data"]
 
 EXPOSE 3000
 
