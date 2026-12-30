@@ -2,7 +2,9 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Send } from 'lucide-react';
+import { pruneResponses } from '@/lib/triage/activeResponses';
 import { defaultFormConfig } from '@/lib/defaultFormConfig';
+import { removerSugestaoDeCalor } from '@/lib/safeFormText';
 import { evaluateSafeCondition } from '@/lib/ruleEngine';
 import {
   enqueueOfflineSubmission,
@@ -373,7 +375,7 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
           console.error('Erro ao buscar município:', err);
           const cached = loadFormConfigCache<any>(`${pathParts[0] || 'arari'}_${wsSlug || 'default'}`);
           if (cached?.mergedConfig) {
-            setFormConfig(cached.mergedConfig);
+            setFormConfig(removerSugestaoDeCalor(cached.mergedConfig));
             if (cached.municipalityName) setMunicipalityName(cached.municipalityName);
             if (cached.theme) {
               setThemeColors({
@@ -710,7 +712,7 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
       pontoReferencia: locRef || pontoReferencia || null,
       latitude: coords?.lat || gpsCoordinates?.lat || null,
       longitude: coords?.lng || gpsCoordinates?.lng || null,
-      responses,
+      responses: pruneResponses(responses),
     };
 
     const saveOfflineFallback = () => {
@@ -1542,12 +1544,12 @@ export default function Home({ forceMode, initialScreen }: HomeProps = {}) {
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 24 }}>
-              {Object.entries(responses).length === 0 ? (
+              {Object.entries(pruneResponses(responses)).length === 0 ? (
                 <div style={{ padding: 16, background: '#F9FAFB', borderRadius: 12, color: '#6B7280', fontSize: 14 }}>
                   Nenhuma resposta registrada até o momento.
                 </div>
               ) : (
-                Object.entries(responses).map(([fid, val]) => {
+                Object.entries(pruneResponses(responses)).map(([fid, val]) => {
                   const fDef = formConfig?.fields?.find((f: any) => f.id === fid);
                   const vals = Array.isArray(val) ? val : [val];
                   const labels = vals.map(v => {

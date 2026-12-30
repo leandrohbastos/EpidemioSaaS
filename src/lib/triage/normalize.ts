@@ -1,4 +1,5 @@
 import { TriageInput, TriageProfile } from './types';
+import { pruneResponses } from './activeResponses';
 
 /**
  * Normaliza o payload bruto de submissão do formulário para fatos clínicos tipados,
@@ -6,7 +7,7 @@ import { TriageInput, TriageProfile } from './types';
  * para o dicionário canônico esperado pelo Motor Clínico v2.
  */
 export function normalize(payload: any, formConfig?: any): TriageInput {
-  const rawResponses = payload?.responses || {};
+  const rawResponses = pruneResponses(payload?.responses || {});
   const normalizedResponses: Record<string, string | string[] | null> = {};
 
   for (const [key, val] of Object.entries(rawResponses)) {
@@ -102,9 +103,27 @@ export function normalize(payload: any, formConfig?: any): TriageInput {
       if (seqTipos.includes('visao')) {
         exProblemas.add('olhos');
       }
+      // Ferida recorrente após o tratamento segue a regra de ferida (curativo)
+      if (seqTipos.includes('feridas')) {
+        normalizedResponses['FERIDA_PRESENTE'] = 'sim';
+      }
+      // Dormência permanente segue o sintoma sensitivo sem progressão
+      if (seqTipos.includes('sensitiva') && normalizedResponses['SINTOMA_SENSITIVO_LOCAL'] == null) {
+        normalizedResponses['SINTOMA_SENSITIVO_LOCAL'] = ['maos', 'pes'];
+      }
     }
     if (exProblemas.size > 0) {
       normalizedResponses['EX_PROBLEMA'] = Array.from(exProblemas);
+    }
+  }
+
+  // 9. Contato no passado: até 5 anos (ou tempo não informado) conta como contato relevante;
+  // há mais de 5 anos recebe orientação. Contato atual ('sim') conta sempre.
+  if (normalizedResponses['CONTATO_RELEVANTE'] === 'passado') {
+    if (normalizedResponses['CONTATO_QUANDO'] === 'mais_5_anos') {
+      delete normalizedResponses['CONTATO_JA_EXAMINADO'];
+    } else {
+      normalizedResponses['CONTATO_RELEVANTE'] = 'sim';
     }
   }
 

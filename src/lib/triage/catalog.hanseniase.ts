@@ -1,7 +1,7 @@
 import { RuleCatalog } from './types';
 
 export const CATALOGO_HANSENIASE_V2: RuleCatalog = {
-  versao: '2.0.0',
+  versao: '2.1.0',
   patologia: 'hanseniase',
   prazos: {
     NIVEL_0: null,
@@ -122,7 +122,7 @@ export const CATALOGO_HANSENIASE_V2: RuleCatalog = {
     },
     {
       id: 'C2_FERIDA_SEM_DEFICIT',
-      condicao: 'hasVal("FERIDA_PRESENTE","sim") && hasVal("FERIDA_LOCAL_DORMENTE","nao")',
+      condicao: 'hasVal("FERIDA_PRESENTE","sim")',
       prioridadeMinima: 'NIVEL_2',
       necessidades: ['CURATIVO'],
       motivo: 'Relatou ferida que não sara',

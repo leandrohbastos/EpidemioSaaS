@@ -1,3 +1,4 @@
+import { pruneResponses } from '@/lib/triage/activeResponses';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
@@ -9,7 +10,7 @@ import { evaluateV2 } from '@/lib/triage/engine';
 import { runShadowSafely } from '@/lib/triage/shadow';
 import { resolveService, calculateDistanceKm, normalizeTextForMatch } from '@/lib/triage/routing';
 import { enqueueWhatsAppMessage } from '@/lib/queue/outbox';
-import { PRIORITY_MESSAGES, NEED_DESCRIPTIONS_PATIENT } from '@/lib/triage/messages';
+import { descricaoDoResultado, PRIORITY_MESSAGES, NEED_DESCRIPTIONS_PATIENT } from '@/lib/triage/messages';
 import { TriagePriority, maxPriority } from '@/lib/triage/types';
 import { encryptFieldSafe } from '@/lib/crypto';
 
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
       pontoReferencia,
       latitude,
       longitude,
-      responses,
+      responses: rawResponses,
     } = body;
 
     if (!municipalityId || typeof municipalityId !== 'string') {
@@ -67,13 +68,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Consentimento LGPD explícito é obrigatório para processamento.' }, { status: 400 });
     }
 
-    if (!responses || typeof responses !== 'object' || Array.isArray(responses)) {
+    if (!rawResponses || typeof rawResponses !== 'object' || Array.isArray(rawResponses)) {
       return NextResponse.json({ error: 'Respostas são obrigatórias.' }, { status: 400 });
     }
 
-    if (Object.keys(responses).length > 150) {
+    if (Object.keys(rawResponses).length > 150) {
       return NextResponse.json({ error: 'Quantidade de campos excede o limite permitido.' }, { status: 400 });
     }
+
+    // Só valem as respostas do caminho final escolhido
+    const responses: Record<string, any> = pruneResponses(rawResponses);
 
     // 2. Busca Município e Workspace
     const municipality = await prisma.municipality.findFirst({
@@ -125,7 +129,7 @@ export async function POST(request: Request) {
     }
 
     // Normaliza os dados de entrada
-    const input = normalize(body, configFormulario);
+    const input = normalize({ ...body, responses }, configFormulario);
     input.municipalityId = realMunicipalityId;
     input.workspaceId = workspace?.id || null;
 
@@ -471,7 +475,7 @@ export async function POST(request: Request) {
         prazoDias: v2Decision.prazoDias,
         prazoTexto: msgInfo.prazoTexto,
         titulo: msgInfo.title,
-        descricao: msgInfo.description,
+        descricao: descricaoDoResultado(v2Decision.prioridade, input),
         necessidades: v2Decision.necessidades,
         necessidadesLegiveis,
         falhaSeguraAtiva: v2Decision.falhaSegura.ativa,

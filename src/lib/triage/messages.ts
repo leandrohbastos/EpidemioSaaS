@@ -1,4 +1,4 @@
-import { CareNeed, TriagePriority } from './types';
+import { CareNeed, TriageInput, TriagePriority } from './types';
 
 /**
  * Textos e mensagens orientados ao cidadão por prioridade clínica
@@ -39,6 +39,25 @@ export const PRIORITY_MESSAGES: Record<
     colorBadge: '#16A34A', // Verde
   },
 };
+
+/**
+ * Orientação para contato no passado, há mais de 5 anos, sem sinais relatados.
+ * Texto aprovado pelo responsável em 30/12/2026; ainda aguarda revisão clínica por especialista.
+ */
+export const ORIENTACAO_CONTATO_ANTIGO =
+  'Você contou que conviveu, há mais de 5 anos, com uma pessoa que teve hanseníase. ' +
+  'Observe sua pele de vez em quando. Se notar mancha com dormência, formigamento, perda de força ' +
+  'ou ferida que demora a sarar, procure a unidade de saúde, mesmo que esse contato tenha sido há muito tempo.';
+
+export function descricaoDoResultado(prioridade: TriagePriority, input: TriageInput): string {
+  const contatoAntigo =
+    input.profile === 'CONTATO' &&
+    input.responses['CONTATO_RELEVANTE'] === 'passado' &&
+    input.responses['CONTATO_QUANDO'] === 'mais_5_anos';
+  return prioridade === 'NIVEL_0' && contatoAntigo
+    ? ORIENTACAO_CONTATO_ANTIGO
+    : PRIORITY_MESSAGES[prioridade].description;
+}
 
 /**
  * Tradução de necessidades de cuidado clínico para linguagem leiga no aplicativo do cidadão

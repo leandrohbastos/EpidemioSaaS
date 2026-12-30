@@ -81,7 +81,7 @@ export const defaultFormConfig = {
     },
     {
       id: 'MANCHA_SENSIBILIDADE',
-      text: 'Ao tocar na mancha com algodão ou algo morno/frio, ela parece dormente ou menos sensível?',
+      text: 'Ao encostar de leve um algodão na mancha, ela parece dormente ou menos sensível?',
       type: 'single_choice',
       required: true,
       critico: true,

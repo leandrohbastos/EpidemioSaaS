@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import { defaultFormConfig } from '@/lib/defaultFormConfig';
+import { removerSugestaoDeCalor } from '@/lib/safeFormText';
 
 // Força renderização dinâmica — esta rota lê request.url para query params
 export const dynamic = 'force-dynamic';
@@ -236,6 +237,9 @@ export async function GET(request: Request) {
         }
       }
     }
+
+    // Segurança: texto antigo salvo no banco não pode sugerir calor no autoexame
+    configFormulario = removerSugestaoDeCalor(configFormulario);
 
     // Build responsive visual theme config
     const config = {
